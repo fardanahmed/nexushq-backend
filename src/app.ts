@@ -14,7 +14,11 @@ import { notFound, errorHandler } from './middleware/errors.js';
 export const app = express();
 
 const origins = (process.env.CORS_ORIGIN || 'http://localhost:4321').split(',').map((o) => o.trim());
-const browse = rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false });
+const browse = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false,
+  // The website's server asks for a coach's page on behalf of every visitor, so all of them would share one limit.
+  skip: (req) => req.method === 'GET' && /^\/api\/coaches\/[^/?]+$/.test(req.originalUrl)
+});
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
 // One proxy in front in production, so the rate limit sees the visitor's address and not the proxy's.
