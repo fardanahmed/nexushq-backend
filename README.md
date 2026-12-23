@@ -2,26 +2,41 @@
 
 [![CI](https://github.com/fardanahmed/nexushq-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/fardanahmed/nexushq-backend/actions/workflows/ci.yml)
 
-REST API for the NexusHQ marketing site ([nexushq](https://github.com/fardanahmed/nexushq)): site content, contact form, waitlist and basic JWT auth. Node 22, Express 5, MongoDB (Mongoose), TypeScript, zod.
+API for [NexusHQ](https://github.com/fardanahmed/nexushq), a booking page for tutors and coaches who are paid by bank transfer. Node 22, Express 5, MongoDB (Mongoose), TypeScript, zod.
 
-The client portal itself is not built yet; auth (register / login / me) is the only groundwork for it.
+A client picks a time and it is held. They pay the coach directly and send the transaction ID. The coach confirms once the money has arrived. The API never handles money.
+
+## How it keeps bookings right
+
+- **No double booking.** Each booking takes 15-minute steps of the coach's time, and a unique index covers every active step. Two people booking at the same moment cannot both win, even when their sessions have different lengths.
+- **Holds end by themselves.** An unpaid hold runs out after the hours the coach set. This is checked whenever times are read or booked, so there is no scheduled job to fail. A booking with a payment reference waits for the coach.
+- **Time zones.** Opening hours are wall-clock times in the coach's zone and are stored as UTC. Hours that a clock change skips are not offered.
+- **Private by default.** Payment details show only after booking, the meeting link only after the coach confirms, and notes only to the coach.
 
 ## Endpoints
 
 All bodies and responses are JSON. Error responses are `{ "message": string }`.
 
-| Method | Path | Body | Response | Auth |
-| --- | --- | --- | --- | --- |
-| GET | `/api/health` | - | `200 { status, message, timestamp }` | - |
-| GET | `/api/features` | - | `200 { items: [{ id, title, description, icon, created_at }] }` | - |
-| GET | `/api/settings/:key` | - | `200 { value }`, `404` if missing | - |
-| POST | `/api/contact` | `{ name, email, subject, message }` | `201 { message }`, `400` on invalid input | - |
-| POST | `/api/waitlist` | `{ email }` | `201 { message }` (same response for duplicates) | - |
-| POST | `/api/auth/register` | `{ email, password }` (password 6+ chars) | `201 { token }`, `409` if the email exists | - |
-| POST | `/api/auth/login` | `{ email, password }` | `200 { token }`, `401` on bad credentials | - |
-| GET | `/api/auth/me` | - | `200 { id, email }`, `401` | `Authorization: Bearer <token>` |
+| Method | Path | What it does |
+| --- | --- | --- |
+| GET | `/api/health` | Says the API is up |
+| POST | `/api/auth/register` | `{ name, email, password }` (8 or more characters), returns a token |
+| POST | `/api/auth/login` | `{ email, password }`, returns a token |
+| GET | `/api/auth/me` | The signed-in user |
+| GET, PUT | `/api/coach/profile` | The coach's sessions, hours, payment details and page address |
+| GET | `/api/coach/bookings` | The coach's bookings |
+| PATCH | `/api/coach/bookings/:id` | `{ action: "confirm" \| "cancel" }` or `{ note }` |
+| GET | `/api/coaches/:slug` | A coach's public page |
+| GET | `/api/coaches/:slug/slots?type=` | Free times for one session type |
+| POST | `/api/coaches/:slug/bookings` | `{ type, start, name, email, phone? }`, returns the booking's token |
+| GET | `/api/bookings/:token` | One booking, for the client who holds the link |
+| POST | `/api/bookings/:token/payment` | `{ reference }` |
+| POST | `/api/bookings/:token/cancel` | Cancels it |
+| POST | `/api/contact` | `{ name, email, subject, message }` |
 
-`/api/contact`, `/api/waitlist` and `/api/auth/*` are rate limited (30 requests per 15 minutes per IP). Request bodies are limited to 50kb. CORS only allows the origins in `CORS_ORIGIN`.
+`/api/auth/me` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, public booking calls 300. CORS only allows the origins in `CORS_ORIGIN`.
+
+**Not built:** email, password reset, calendar sync, moving a booking to another time.
 
 ## Environment variables
 
@@ -42,7 +57,7 @@ pnpm dev      # tsx watch, http://localhost:5000/api/health
 pnpm build    # tsc -> dist/
 pnpm start    # node dist/server.js
 pnpm test     # vitest + supertest on an in-memory MongoDB (the first run downloads a mongod binary)
-pnpm seed     # upsert the features and settings the frontend falls back to
+pnpm dev:memory  # the API with a throwaway database and one demo coach, no MongoDB needed
 ```
 
 ## Docker
@@ -51,4 +66,8 @@ pnpm seed     # upsert the features and settings the frontend falls back to
 JWT_SECRET=$(openssl rand -hex 32) docker compose up --build
 ```
 
-Starts the API on port 5000 and MongoDB 7 (data in the `mongo-data` volume, published on 27017). To seed it, run `MONGODB_URI=mongodb://localhost:27017/nexushq pnpm seed` on the host.
+Starts the API on port 5000 and MongoDB 7 (data in the `mongo-data` volume, published on 27017).
+
+## Vercel
+
+Vercel finds `src/app.ts` by itself and runs its default export. Set `MONGODB_URI`, `JWT_SECRET` and `CORS_ORIGIN` in the project settings. The API connects to the database on the first request that needs it.

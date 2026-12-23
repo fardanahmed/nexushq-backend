@@ -1,32 +1,17 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
 import { app } from './app.js';
-
-const connectDB = async (): Promise<void> => {
-  try {
-    const mongoURI = process.env.MONGODB_URI;
-
-    // Fail fast if required environment variables are missing
-    if (!mongoURI) {
-      throw new Error('FATAL ERROR: MONGODB_URI is missing in the .env file.');
-    }
-    if (!process.env.JWT_SECRET) {
-      throw new Error('FATAL ERROR: JWT_SECRET is missing in the .env file.');
-    }
-
-    await mongoose.connect(mongoURI);
-    console.log('MongoDB connected');
-  } catch (error) {
-    console.error('Database connection failed:', error instanceof Error ? error.message : error);
-    // A silent failure is a dead API: crash if the DB (or config) is bad.
-    process.exit(1);
-  }
-};
+import { connectDB } from './lib/db.js';
 
 const PORT: number = parseInt(process.env.PORT as string, 10) || 5000;
 
 // Boot Sequence: Connect to the database FIRST, then open the port
-connectDB().then(() => {
+connectDB().catch((error: unknown) => {
+  // A silent failure is a dead API: crash if the DB (or config) is bad.
+  console.error('Database connection failed:', error instanceof Error ? error.message : error);
+  process.exit(1);
+}).then(() => {
+  console.log('MongoDB connected');
   const server = app.listen(PORT, () => {
     console.log(`NexusHQ API listening on port ${PORT}`);
   });

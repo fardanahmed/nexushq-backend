@@ -1,14 +1,14 @@
 {
   "name": "nexushq-backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "API for NexusHQ: booking pages for coaches and tutors who are paid by bank transfer",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
+    "dev:memory": "tsx tests/dev-server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "vitest run",
-    "seed": "tsx src/seed.ts"
+    "test": "vitest run"
   },
   "keywords": [],
   "author": "",
