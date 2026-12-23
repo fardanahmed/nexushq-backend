@@ -39,6 +39,14 @@ describe('auth', () => {
     expect(me.body.id).toBeTruthy();
   });
 
+  it('lets people with one name sign up at the same moment, but not with one email', async () => {
+    const send = (email: string) => request(app).post('/api/auth/register').send({ ...creds, email });
+    const names = await Promise.all(['a@example.com', 'b@example.com', 'c@example.com'].map(send));
+    expect(names.map((r) => r.status)).toEqual([201, 201, 201]);
+    const same = await Promise.all(['d@example.com', 'd@example.com'].map(send));
+    expect(same.map((r) => r.status).sort()).toEqual([201, 409]);
+  });
+
   it('rejects a wrong password with 401', async () => {
     await request(app).post('/api/auth/register').send(creds);
     const res = await request(app).post('/api/auth/login').send({ ...creds, password: 'wrong-pass' });
