@@ -50,5 +50,5 @@ app.use('/api/auth', limiter, auth);
 app.use(notFound);
 app.use(errorHandler);
 
-// Vercel runs this file directly and needs the default export.
+// index.js hands this to Vercel.
 export default app;

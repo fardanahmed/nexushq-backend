@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  test: { setupFiles: ['tests/setup.ts'], hookTimeout: 120000 }
+  test: { globalSetup: ['tests/global-setup.ts'], setupFiles: ['tests/setup.ts'], hookTimeout: 120000 }
 });

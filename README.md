@@ -70,4 +70,4 @@ Starts the API on port 5000 and MongoDB 7 (data in the `mongo-data` volume, publ
 
 ## Vercel
 
-Vercel finds `src/app.ts` by itself and runs its default export. Set `MONGODB_URI`, `JWT_SECRET` and `CORS_ORIGIN` in the project settings. The API connects to the database on the first request that needs it.
+Vercel runs `index.js`, which starts the compiled app from `pnpm build`. Set `MONGODB_URI`, `JWT_SECRET` and `CORS_ORIGIN` in the project settings. The API connects to the database on the first request that needs it.
