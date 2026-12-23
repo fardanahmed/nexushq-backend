@@ -3,9 +3,7 @@ import type { Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
-import content from './routes/content.js';
 import contact from './routes/contact.js';
-import waitlist from './routes/waitlist.js';
 import auth from './routes/auth.js';
 import coach from './routes/coach.js';
 import { bookings, coaches } from './routes/booking.js';
@@ -36,12 +34,10 @@ app.get('/api/health', (_req: Request, res: Response): void => {
   });
 });
 
-app.use('/api', content);
 app.use('/api/coach', coach);
 app.use('/api/coaches', browse, coaches);
 app.use('/api/bookings', browse, bookings);
 app.use('/api/contact', limiter, contact);
-app.use('/api/waitlist', limiter, waitlist);
 app.use('/api/auth', limiter, auth);
 
 app.use(notFound);
