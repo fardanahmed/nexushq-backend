@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import jwt from 'jsonwebtoken';
@@ -5,23 +6,33 @@ import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
+import { isDuplicate } from '../lib/bookings.js';
 
 const router = Router();
 
-const schema = z.object({ email: z.email(), password: z.string().min(6).max(200) });
+// bcrypt reads only the first 72 bytes of a password.
+const login = z.object({ email: z.email(), password: z.string().min(1).max(72) });
+const register = z.object({ name: z.string().trim().min(1).max(80), email: z.email(), password: z.string().min(8).max(72) });
 
 const sign = (id: string): string => jwt.sign({ id }, process.env.JWT_SECRET as string, { expiresIn: '7d' });
 
-router.post('/register', validate(schema), async (req, res) => {
+router.post('/register', validate(register), async (req, res) => {
   if (await User.exists({ email: req.body.email.toLowerCase() })) {
     res.status(409).json({ message: 'Email already registered' });
     return;
   }
-  const user = await User.create(req.body);
-  res.status(201).json({ token: sign(user.id) });
+  const base = req.body.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'coach';
+  const slug = base.length < 3 || await User.exists({ slug: base }) ? `${base}-${randomBytes(3).toString('hex')}` : base;
+  try {
+    const user = await User.create({ ...req.body, slug });
+    res.status(201).json({ token: sign(user.id) });
+  } catch (err) {
+    if (!isDuplicate(err)) throw err;
+    res.status(409).json({ message: 'Email already registered' });
+  }
 });
 
-router.post('/login', validate(schema), async (req, res) => {
+router.post('/login', validate(login), async (req, res) => {
   const user = await User.findOne({ email: req.body.email.toLowerCase() });
   if (!user || !(await bcrypt.compare(req.body.password, user.password))) {
     res.status(401).json({ message: 'Invalid email or password' });

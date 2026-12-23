@@ -2,33 +2,24 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
 const userSchema = new mongoose.Schema({
-  email: {
-    type: String,
-    required: true,
-    unique: true,
-    trim: true,
-    lowercase: true
-  },
-  password: {
-    type: String,
-    required: true,
-    minlength: 6
-  },
-  role: { type: String, enum: ['coach', 'client'], default: 'client' }
+  email: { type: String, required: true, unique: true, trim: true, lowercase: true },
+  password: { type: String, required: true, minlength: 8 },
+  name: { type: String, required: true, trim: true },
+  slug: { type: String, required: true, unique: true },
+  headline: { type: String, default: '' },
+  timeZone: { type: String, default: 'Asia/Karachi' },
+  currency: { type: String, default: 'PKR' },
+  payInstructions: { type: String, default: '' },
+  meetingLink: { type: String, default: '' },
+  holdHours: { type: Number, default: 24 },
+  sessionTypes: { type: [{ title: { type: String, required: true }, minutes: { type: Number, required: true }, price: { type: Number, required: true } }], default: [] },
+  windows: { type: [{ _id: false, day: { type: Number, required: true }, start: { type: String, required: true }, end: { type: String, required: true } }], default: [] }
 }, { timestamps: true });
 
-// ARCHITECTURE UPDATE: Removed the 'next' callback. 
-// Mongoose natively handles Promises in async hooks.
 userSchema.pre('save', async function () {
-  // If the password hasn't been modified, skip hashing
-  if (!this.isModified('password')) {
-    return; // Simply return to exit the function
-  }
-
-  // Mongoose automatically wraps this in a try/catch behind the scenes
-  const salt = await bcrypt.genSalt(10);
-  this.password = await bcrypt.hash(this.password, salt);
+  if (this.isModified('password')) this.password = await bcrypt.hash(this.password, 10);
 });
 
 const User = mongoose.model('User', userSchema);
+export type Coach = InstanceType<typeof User>;
 export default User;

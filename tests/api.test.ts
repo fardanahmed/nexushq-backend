@@ -68,7 +68,7 @@ describe('waitlist', () => {
 });
 
 describe('auth', () => {
-  const creds = { email: 'u@example.com', password: 'secret123' };
+  const creds = { name: 'Una Coach', email: 'u@example.com', password: 'secret123' };
 
   it('registers, logs in and returns the user on /me', async () => {
     const reg = await request(app).post('/api/auth/register').send(creds);

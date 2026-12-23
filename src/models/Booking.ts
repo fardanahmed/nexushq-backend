@@ -1,0 +1,27 @@
+import mongoose from 'mongoose';
+
+// held: waiting for the client to pay. sent: the client says they paid. confirmed: the coach has seen the money.
+export const STATUSES = ['held', 'sent', 'confirmed', 'cancelled', 'expired'] as const;
+
+const bookingSchema = new mongoose.Schema({
+  coach: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  token: { type: String, required: true, unique: true },
+  title: { type: String, required: true },
+  minutes: { type: Number, required: true },
+  price: { type: Number, required: true },
+  currency: { type: String, required: true },
+  start: { type: Date, required: true },
+  ticks: { type: [Number], required: true },
+  active: { type: Boolean, default: true },
+  status: { type: String, enum: STATUSES, required: true },
+  holdUntil: { type: Date, default: null },
+  client: { name: { type: String, required: true }, email: { type: String, required: true }, phone: { type: String, default: '' } },
+  reference: { type: String, default: '' },
+  note: { type: String, default: '' }
+}, { timestamps: true });
+
+// The database refuses a second live booking that shares any quarter hour with another one.
+bookingSchema.index({ coach: 1, ticks: 1 }, { unique: true, partialFilterExpression: { active: true } });
+bookingSchema.index({ coach: 1, start: -1 });
+
+export default mongoose.model('Booking', bookingSchema);

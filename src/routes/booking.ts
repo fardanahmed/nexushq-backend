@@ -1,0 +1,133 @@
+import { randomBytes } from 'node:crypto';
+import { Router } from 'express';
+import { z } from 'zod';
+import User, { type Coach } from '../models/User.js';
+import Booking from '../models/Booking.js';
+import { validate } from '../middleware/validate.js';
+import { expireHolds, isDuplicate } from '../lib/bookings.js';
+import { localDate, openSlots, ticks } from '../lib/slots.js';
+
+const HOUR = 3_600_000;
+const NOTICE = 2 * HOUR;
+const DAYS = 21;
+const MAX_HOLDS = 3;
+
+export const coaches = Router();
+export const bookings = Router();
+
+coaches.param('slug', async (_req, res, next, slug: string) => {
+  const coach = await User.findOne({ slug: slug.toLowerCase() });
+  if (!coach) {
+    res.status(404).json({ message: 'No booking page at this address' });
+    return;
+  }
+  res.locals.coach = coach;
+  next();
+});
+
+// Payment details stay private until someone has booked.
+coaches.get('/:slug', (_req, res) => {
+  const c: Coach = res.locals.coach;
+  res.json({ name: c.name, slug: c.slug, headline: c.headline, timeZone: c.timeZone, currency: c.currency, holdHours: c.holdHours, sessionTypes: c.sessionTypes });
+});
+
+async function free(coach: Coach, minutes: number): Promise<number[]> {
+  await expireHolds(coach._id);
+  const now = Date.now();
+  const live = await Booking.find({ coach: coach._id, active: true, start: { $gte: new Date(now - 24 * HOUR) } }).select('ticks');
+  return openSlots({
+    windows: coach.windows, timeZone: coach.timeZone, minutes, from: localDate(coach.timeZone, now), days: DAYS,
+    earliest: now + NOTICE, taken: new Set(live.flatMap((b) => b.ticks))
+  });
+}
+
+coaches.get('/:slug/slots', async (req, res) => {
+  const type = (res.locals.coach as Coach).sessionTypes.id(String(req.query.type));
+  if (!type) {
+    res.status(404).json({ message: 'This session is no longer offered' });
+    return;
+  }
+  res.json({ slots: (await free(res.locals.coach, type.minutes)).map((t) => new Date(t).toISOString()) });
+});
+
+const request = z.object({
+  type: z.string().max(40),
+  start: z.iso.datetime(),
+  name: z.string().trim().min(1).max(80),
+  email: z.email().max(200).toLowerCase(),
+  phone: z.string().trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only').default('')
+});
+
+coaches.post('/:slug/bookings', validate(request), async (req, res) => {
+  const coach: Coach = res.locals.coach;
+  const type = coach.sessionTypes.id(req.body.type);
+  const start = Date.parse(req.body.start);
+  if (!type) {
+    res.status(404).json({ message: 'This session is no longer offered' });
+    return;
+  }
+  if (!(await free(coach, type.minutes)).includes(start)) {
+    res.status(409).json({ message: 'That time has just been taken. Pick another one.' });
+    return;
+  }
+  const { name, email, phone } = req.body;
+  if (await Booking.countDocuments({ coach: coach._id, 'client.email': email, status: 'held' }) >= MAX_HOLDS) {
+    res.status(429).json({ message: 'You already have three unpaid bookings here. Pay for one or cancel it first.' });
+    return;
+  }
+  const paid = type.price > 0;
+  try {
+    const booking = await Booking.create({
+      coach: coach._id, token: randomBytes(18).toString('base64url'), title: type.title, minutes: type.minutes, price: type.price,
+      currency: coach.currency, start: new Date(start), ticks: ticks(start, type.minutes), status: paid ? 'held' : 'confirmed',
+      holdUntil: paid ? new Date(Math.min(Date.now() + coach.holdHours * HOUR, start)) : null, client: { name, email, phone }
+    });
+    res.status(201).json({ token: booking.token });
+  } catch (err) {
+    if (!isDuplicate(err)) throw err;
+    res.status(409).json({ message: 'That time has just been taken. Pick another one.' });
+  }
+});
+
+// The client's own page. The token in the link is the only key, so it is long and random.
+bookings.param('token', async (_req, res, next, token: string) => {
+  const found = await Booking.findOne({ token });
+  if (found) await expireHolds(found.coach);
+  const booking = found && await Booking.findById(found._id).populate<{ coach: Coach }>('coach');
+  if (!booking?.coach) {
+    res.status(404).json({ message: 'Booking not found' });
+    return;
+  }
+  res.locals.booking = booking;
+  next();
+});
+
+bookings.get('/:token', (_req, res) => {
+  const b = res.locals.booking;
+  const waiting = b.status === 'held' || b.status === 'sent';
+  res.json({
+    title: b.title, minutes: b.minutes, price: b.price, currency: b.currency, start: b.start, status: b.status, holdUntil: b.holdUntil,
+    reference: b.reference, client: { name: b.client.name }, coach: { name: b.coach.name, slug: b.coach.slug, timeZone: b.coach.timeZone },
+    payInstructions: waiting ? b.coach.payInstructions : '', meetingLink: b.status === 'confirmed' ? b.coach.meetingLink : ''
+  });
+});
+
+bookings.post('/:token/payment', validate(z.object({ reference: z.string().trim().min(3).max(80) })), async (req, res) => {
+  const updated = await Booking.findOneAndUpdate({ _id: res.locals.booking._id, status: { $in: ['held', 'sent'] } },
+    { status: 'sent', reference: req.body.reference, holdUntil: null });
+  if (!updated) {
+    res.status(409).json({ message: 'This booking is no longer waiting for a payment' });
+    return;
+  }
+  res.json({ status: 'sent' });
+});
+
+bookings.post('/:token/cancel', async (_req, res) => {
+  const updated = await Booking.findOneAndUpdate({ _id: res.locals.booking._id, active: true, start: { $gt: new Date() } },
+    { status: 'cancelled', active: false, holdUntil: null });
+  if (!updated) {
+    res.status(409).json({ message: 'This booking can no longer be cancelled' });
+    return;
+  }
+  res.json({ status: 'cancelled' });
+});
