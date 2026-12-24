@@ -10,6 +10,7 @@ const bookingSchema = new mongoose.Schema({
   minutes: { type: Number, required: true },
   price: { type: Number, required: true },
   currency: { type: String, required: true },
+  monthly: { type: Boolean, default: false },
   start: { type: Date, required: true },
   ticks: { type: [Number], required: true },
   active: { type: Boolean, default: true },

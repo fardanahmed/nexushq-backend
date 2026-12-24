@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import Booking from '../models/Booking.js';
+import MonthlyStudent from '../models/MonthlyStudent.js';
 import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
@@ -79,6 +80,7 @@ router.delete('/account', authenticate, validate(z.object({ current: z.string().
   // The account goes last, so a failure half way can be tried again.
   await Booking.deleteMany({ coach: user._id });
   await Visit.deleteMany({ coach: user._id });
+  await MonthlyStudent.deleteMany({ coach: user._id });
   await user.deleteOne();
   res.sendStatus(204);
 });

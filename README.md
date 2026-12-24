@@ -11,6 +11,7 @@ A client picks a time and it is held. They pay the coach directly and send the t
 - **No double booking.** Each booking takes 15-minute steps of the coach's time, and a unique index covers every active step. Two people booking at the same moment cannot both win, even when their sessions have different lengths.
 - **Holds end by themselves.** An unpaid hold runs out after the hours the coach set. This is checked whenever times are read or booked, so there is no scheduled job to fail. A booking with a payment reference waits for the coach.
 - **Time zones.** Opening hours are wall-clock times in the coach's zone and are stored as UTC. Hours that a clock change skips are not offered.
+- **Monthly fees.** A month can be marked as paid once, also when two phones press at the same moment. The amount is stored with the month, so a later fee change leaves the past alone.
 - **Private by default.** Payment details show only after booking, the meeting link only after the coach confirms, and notes only to the coach.
 
 ## Endpoints
@@ -25,12 +26,14 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | POST | `/api/auth/login` | `{ email, password }`, returns a token |
 | GET | `/api/auth/me` | The signed-in user |
 | PUT | `/api/auth/password` | `{ current, next }`, returns a new token and signs other devices out |
-| DELETE | `/api/auth/account` | `{ current }`, deletes the coach, their bookings and visit counts |
+| DELETE | `/api/auth/account` | `{ current }`, deletes the coach and everything kept for them |
 | GET, PUT | `/api/coach/profile` | The coach's sessions, hours, days off, payment details and page address |
 | GET | `/api/coach/visits` | Page visits per day for the last month |
 | GET | `/api/coach/bookings` | The coach's bookings |
-| POST | `/api/coach/bookings` | `{ type, start, weeks, paid, name, email?, phone? }`, a lesson the coach adds, repeated for up to 12 weeks |
+| POST | `/api/coach/bookings` | `{ type, start, weeks, paid, monthly?, name, email?, phone? }`, a lesson the coach adds, repeated for up to 12 weeks |
 | PATCH | `/api/coach/bookings/:id` | `{ action: "confirm" \| "cancel" }`, `{ note }` or `{ start }` to move it |
+| GET, POST | `/api/coach/monthly` | Students who pay by the month: `{ name, phone?, fee, dueDay, since }` |
+| PATCH | `/api/coach/monthly/:id` | `{ name, phone, fee, dueDay }`, `{ month, paid }` to mark a month, or `{ ended: true }` |
 | GET | `/api/coaches/:slug` | A coach's public page |
 | GET | `/api/coaches/:slug/slots?type=` | Free times for one session type |
 | POST | `/api/coaches/:slug/bookings` | `{ type, start, name, email, phone? }`, returns the booking's token |
