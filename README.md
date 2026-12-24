@@ -14,6 +14,7 @@ A client picks a time and it is held. They pay the coach directly and send the t
 - **Holds end by themselves.** An unpaid hold runs out after the hours the coach set. This is checked whenever times are read or booked, so there is no scheduled job to fail. A booking with a payment reference waits for the coach. One student, by email or by phone number, can have three unpaid bookings with a coach, and ten that the coach has not confirmed.
 - **Time zones.** Opening hours are wall-clock times in the coach's zone and are stored as UTC. Hours that a clock change skips are not offered.
 - **Monthly fees.** A month can be marked as paid once, also when two phones press at the same moment. The amount is stored with the month, so a later fee change leaves the past alone.
+- **The coach hears about it.** A new booking, a payment to check and a cancelled lesson go to the coach's own browsers by Web Push, also when the site is closed. The message is encrypted for that browser with Node's own crypto (RFC 8291). It is sent beside the answer, so a push service that is slow or down never keeps a student waiting.
 - **Private by default.** Payment details show only after booking, the meeting link only after the coach confirms, and notes only to the coach.
 
 ## Endpoints
@@ -37,6 +38,9 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | GET | `/api/coach/bookings` | The coach's bookings, latest first: the 1500 nearest to now on each side, and every one with money to give back |
 | POST | `/api/coach/bookings` | `{ type, start, weeks, zone?, paid, monthly?, name, email?, phone? }`, a lesson the coach adds, repeated for up to 12 weeks. The weeks are counted on the clock of `zone`, for a student abroad, or else on the coach's. Answers `{ made, taken }`; `taken` lists the weeks that were not free |
 | PATCH | `/api/coach/bookings/:id` | `{ action: "confirm" \| "reopen" \| "cancel" \| "settled" }`, `{ note }` or `{ start }` to move it. `reopen` takes back a payment confirmed by mistake. A lesson cancelled after the payment is marked `owed` until the coach says it is settled |
+| GET | `/api/coach/push` | `{ key }`, the public key a browser needs to subscribe. Made once and kept in the database |
+| POST | `/api/coach/push` | `{ subscription }`, from the browser's `pushManager.subscribe`. Up to five browsers per coach, the oldest goes first. A browser that another coach used before moves to this one. Not for test accounts |
+| DELETE | `/api/coach/push` | `{ endpoint }`, ends it for that browser. A new password ends it for all |
 | GET, POST | `/api/coach/monthly` | Students who pay by the month: `{ name, phone?, fee, currency?, dueDay, since }`. The currency is the coach's own when left out, and stays as it is |
 | PATCH | `/api/coach/monthly/:id` | `{ name, phone, fee, dueDay }`, `{ month, paid }` to mark a month, or `{ ended: true }` |
 | GET | `/api/coaches/:slug` | A coach's public page |

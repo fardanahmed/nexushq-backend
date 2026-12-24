@@ -4,6 +4,7 @@ import User, { type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import monthly from './monthly.js';
+import push from './push.js';
 import { currency, readableId, validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { localDate, STEP_MIN, ticks, toMinutes, weeksLater } from '../lib/slots.js';
@@ -12,6 +13,7 @@ import { addBooking, cancelBooking, expireHolds, isDuplicate, reopenBooking } fr
 const router = Router();
 router.use(authenticate);
 router.use('/monthly', monthly);
+router.use('/push', push);
 router.param('id', readableId);
 
 const time = z.string().regex(/^([01]\d|2[0-3]):(00|15|30|45)$/, 'use a quarter hour, like 09:15');

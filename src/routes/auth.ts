@@ -4,6 +4,7 @@ import { z } from 'zod';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import User, { hashPassword, type Coach } from '../models/User.js';
+import Device from '../models/Device.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { perEmail } from '../middleware/limits.js';
@@ -69,6 +70,7 @@ router.post('/recover', validate(recover), perEmail(10), async (req, res) => {
     res.status(401).json({ message: 'This email and code do not belong together. Check both.' });
     return;
   }
+  await Device.deleteMany({ coach: user._id });
   res.json({ token: sign(user), recovery: next });
 });
 
@@ -111,6 +113,8 @@ router.put('/password', authenticate, validate(z.object({ current: z.string().ma
     res.status(403).json({ message: WRONG });
     return;
   }
+  // Every other device is signed out now, so none of them may go on showing the names of students.
+  await Device.deleteMany({ coach: saved._id });
   res.json({ token: sign(saved) });
 });
 
