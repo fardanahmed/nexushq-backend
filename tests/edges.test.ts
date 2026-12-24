@@ -31,6 +31,38 @@ const lesson = (coachId: string, start: number, extra: object = {}) => ({
   status: 'confirmed', client: { name: 'Hira', email: 'hira@example.com' }, ...extra
 });
 
+describe('a phone number as people write it', () => {
+  // An Urdu and an Arabic keyboard, dots, a long dash, and a copy from the contacts of a phone with its invisible marks and no-break spaces.
+  const ways: [string, string][] = [
+    ['\u06F0\u06F3\u06F0\u06F0 \u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7', '0300 1234567'], ['\u0660\u0663\u0660\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667', '03001234567'],
+    ['0300.123.4567', '0300 123 4567'], ['0300\u20131234567', '0300-1234567'], ['\u202A+92\u00A0300\u00A01234567\u202C', '+92 300 1234567']
+  ];
+
+  it('is taken from a student, kept in plain digits, and counted as the same number', async () => {
+    const c = await coach();
+    const times = await slots(c);
+    const by = (i: number, phone: string) => request(app).post(`/api/coaches/${c.slug}/bookings`).send({ type: c.hour, start: times[i], name: 'Sam', phone });
+    for (const [i, [phone]] of ways.slice(0, 3).entries()) await by(i, phone).expect(201);
+    // All of them are one person, who holds three lessons now.
+    await by(3, ways[4]![0]).expect(429);
+    const { items } = (await request(app).get('/api/coach/bookings').set(c.auth)).body;
+    expect(items.map((b: { client: { phone: string } }) => b.client.phone).sort()).toEqual(ways.slice(0, 3).map(([, plain]) => plain).sort());
+    for (const phone of ['0300-CALLME1', '0300 1234567 x2', '\u0967\u0968']) expect((await by(5, phone).expect(400)).body.message).toMatch(/^phone: use numbers only/);
+  });
+
+  it('is taken from the tutor too, for a lesson and for a monthly student', async () => {
+    const c = await coach();
+    const times = await slots(c);
+    for (const [i, [phone, plain]] of ways.entries()) {
+      await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.hour, start: times[i], paid: true, name: `S${i}`, phone }).expect(201);
+      expect((await Booking.findOne({ 'client.name': `S${i}` }))!.client!.phone).toBe(plain);
+      const { body } = await request(app).post('/api/coach/monthly').set(c.auth).send({ name: `M${i}`, phone, fee: 9000, dueDay: 5, since: '2026-12' }).expect(201);
+      await request(app).patch(`/api/coach/monthly/${body._id}`).set(c.auth).send({ name: `M${i}`, phone, fee: 9000, dueDay: 5 }).expect(200);
+      expect((await MonthlyStudent.findById(body._id))!.phone).toBe(plain);
+    }
+  });
+});
+
 describe('a student with only a WhatsApp number', () => {
   const by = (c: C, start: string, contact: object, type = c.hour) =>
     request(app).post(`/api/coaches/${c.slug}/bookings`).send({ type, start, name: 'Sam', ...contact });

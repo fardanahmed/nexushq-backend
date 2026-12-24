@@ -16,6 +16,13 @@ export const validate = (schema: ZodType) => (req: Request, res: Response, next:
 
 export const currency = z.string().regex(/^[A-Z]{3}$/, 'use three letters, like PKR');
 
+// People type digits on an Urdu or Arabic keyboard, and a number copied from phone contacts has invisible marks around it.
+const typed = (phone: string): string => phone
+  .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 15))
+  .replace(/\p{Cf}/gu, '').replace(/\p{Pd}/gu, '-').replace(/[.\s]/g, ' ');
+
+export const phone = z.string().overwrite(typed).trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only');
+
 // For router.param: an id the database could not read is an id nobody has.
 export const readableId = (req: Request, res: Response, next: NextFunction, id: string): void => {
   if (isValidObjectId(id)) next();

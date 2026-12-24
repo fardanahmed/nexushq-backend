@@ -3,7 +3,7 @@ import { z } from 'zod';
 import User, { isOver, type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
-import { validate } from '../middleware/validate.js';
+import { phone, validate } from '../middleware/validate.js';
 import { addBooking, cancelBooking, expireHolds, isDuplicate, plainNumber } from '../lib/bookings.js';
 import { calendar } from '../lib/calendar.js';
 import { tell } from '../lib/push.js';
@@ -66,7 +66,7 @@ const request = z.object({
   start: z.iso.datetime(),
   name: z.string().trim().min(1).max(80),
   email: z.union([z.literal(''), z.email().max(200).toLowerCase()], 'Invalid email address').default(''),
-  phone: z.string().trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only').default('')
+  phone: phone.default('')
 }).refine((b) => b.email || b.phone, 'Add a WhatsApp number or an email, so your tutor can reach you')
   .refine((b) => b.email || !b.phone || isWhole(plainNumber(b.phone)), { path: ['phone'], error: 'use the whole number, 10 to 15 digits' });
 
