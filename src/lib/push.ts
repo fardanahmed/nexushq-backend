@@ -9,7 +9,7 @@ import { notice, type About, type Occasion } from './notices.js';
 const CURVE = 'prime256v1';
 const HOUR = 3_600_000;
 // Push services may write here when something is wrong. Apple refuses a made-up address.
-const CONTACT = 'https://www.nexushq.tech';
+const CONTACT = 'https://till-paid.vercel.app';
 
 // The address comes from a stranger and this API calls it, so only the push services of Google, Mozilla, Apple and Microsoft count.
 const SERVICES = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)$/;

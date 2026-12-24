@@ -1,7 +1,7 @@
 {
-  "name": "nexushq-backend",
+  "name": "till-paid-api",
   "version": "1.0.0",
-  "description": "API for NexusHQ: booking pages for coaches and tutors who are paid by bank transfer",
+  "description": "API for Till Paid: booking pages for coaches and tutors who are paid by bank transfer",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",

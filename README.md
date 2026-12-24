@@ -1,10 +1,10 @@
-# NexusHQ Backend
+# Till Paid API
 
-[![CI](https://github.com/fardanahmed/nexushq-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/fardanahmed/nexushq-backend/actions/workflows/ci.yml)
+[![CI](https://github.com/fardanahmed/till-paid-api/actions/workflows/ci.yml/badge.svg)](https://github.com/fardanahmed/till-paid-api/actions/workflows/ci.yml)
 
-API for [NexusHQ](https://github.com/fardanahmed/nexushq), a booking page for tutors and coaches who are paid by bank transfer. Node 22, Express 5, MongoDB (Mongoose), TypeScript, zod.
+API for [Till Paid](https://github.com/fardanahmed/till-paid), a booking page for tutors and coaches who are paid by bank transfer. Node 22, Express 5, MongoDB (Mongoose), TypeScript, zod.
 
-**[Look around in a test account](https://www.nexushq.tech/try/)** (no name, no email, deleted after a day)
+**[Look around in a test account](https://till-paid.vercel.app/try/)** (no name, no email, deleted after a day)
 
 A client picks a time and it is held. They pay the coach directly and send the transaction ID. The coach confirms once the money has arrived. The API never handles money.
 
@@ -55,6 +55,7 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | POST | `/api/bookings/:token/payment` | `{ reference }` |
 | POST | `/api/bookings/:token/cancel` | Cancels it |
 | POST | `/api/contact` | `{ name, email, subject, message }` |
+| GET | `/api/contact` | `{ last7Days }`, how many messages came in. Only the number |
 
 `/api/auth/me`, `/api/auth/password`, `/api/auth/recovery`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, new bookings 30, test accounts 5, wrong recovery codes 10 per account, other public booking calls 300, a signed-in coach 600, calendars 600. When the database does not answer, the API says 503 after some seconds and recovers by itself. CORS only allows the origins in `CORS_ORIGIN`.
 
