@@ -3,10 +3,13 @@ const TITLES = { booked: 'New booking', paid: 'Payment to check', cancelled: 'Le
 export type Occasion = keyof typeof TITLES;
 export interface About { id: string; start: Date; title: string; client?: { name: string } | null }
 
+// Written by strangers: one line, and unable to turn the text around it.
+export const oneLine = (text: string): string =>
+  text.replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
+
 const MAX = 45;
-// Written by strangers: one line, not too long, and unable to turn the text around it.
 function plain(text: string): string {
-  const line = [...text.replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').replace(/[\s\p{Cc}]+/gu, ' ').trim()];
+  const line = [...oneLine(text)];
   const short = line.length > MAX ? `${line.slice(0, MAX - 1).join('')}…` : line.join('');
   // Keeps a name written from right to left in its own place.
   return /[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(short) ? `\u2068${short}\u2069` : short;

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import User, { type Coach } from '../models/User.js';
@@ -8,6 +9,7 @@ import push from './push.js';
 import { currency, readableId, validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { daysLater, localDate, STEP_MIN, ticks, toMinutes } from '../lib/slots.js';
+import { linkHash } from '../lib/calendar.js';
 import { addBookings, cancelBooking, expireHolds, isDuplicate, reopenBooking } from '../lib/bookings.js';
 
 const router = Router();
@@ -51,7 +53,7 @@ const view = (c: Coach) => ({
   name: c.name, email: c.email, slug: c.slug, headline: c.headline, timeZone: c.timeZone, currency: c.currency,
   payInstructions: c.payInstructions, meetingLink: c.meetingLink, holdHours: c.holdHours,
   sessionTypes: c.sessionTypes, windows: c.windows, daysOff: c.daysOff, demoUntil: c.demoUntil,
-  hasRecovery: !!c.recovery
+  hasRecovery: !!c.recovery, hasCalendar: !!c.calendar
 });
 
 router.get('/profile', async (_req, res) => {
@@ -142,6 +144,18 @@ router.post('/bookings', validate(z.object({
     return;
   }
   res.status(201).json({ made: free.length - lost.length, taken: [...taken, ...lost].sort((a, b) => a - b).map((at) => new Date(at).toISOString()) });
+});
+
+// The link is shown once. A new one ends the old one.
+router.post('/calendar', async (_req, res) => {
+  const secret = randomBytes(18).toString('base64url');
+  await User.updateOne({ _id: res.locals.userId }, { calendar: linkHash(secret) });
+  res.status(201).json({ path: `/calendar/${secret}.ics` });
+});
+
+router.delete('/calendar', async (_req, res) => {
+  await User.updateOne({ _id: res.locals.userId }, { $unset: { calendar: 1 } });
+  res.sendStatus(204);
 });
 
 router.get('/visits', async (_req, res) => {
