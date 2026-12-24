@@ -37,8 +37,9 @@ export async function fillSample(coach: Coach, token = (_name: string, _days: nu
       ticks: ticks(at(days, hour), 60), status, holdUntil: status === 'held' ? new Date(at(days, hour)) : null, reference: status === 'sent' ? '4471 9203' : '',
       client: { name, email: `${name.split(' ')[0]!.toLowerCase()}@example.com`, phone: '' }
     }))),
+    // No phone numbers: a reminder sent for fun must not reach a stranger.
     MonthlyStudent.insertMany(fees.map(([name, fee, paid]) => ({
-      coach: coach._id, name, phone: '0300 0000000', fee, currency: 'PKR', dueDay: 1, since: month(2), paid: paid.map((n) => ({ month: month(n), amount: fee }))
+      coach: coach._id, name, phone: '', fee, currency: 'PKR', dueDay: 1, since: month(2), paid: paid.map((n) => ({ month: month(n), amount: fee }))
     }))),
     Visit.insertMany(Array.from({ length: 30 }, (_, i) => ({ coach: coach._id, day: localDate(ZONE, now - i * DAY), count: [6, 4, 9, 3, 7, 12, 5, 2][i % 8]! + (i < 10 ? 3 : 0) })))
   ]);
