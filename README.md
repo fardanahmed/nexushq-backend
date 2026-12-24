@@ -4,11 +4,13 @@
 
 API for [NexusHQ](https://github.com/fardanahmed/nexushq), a booking page for tutors and coaches who are paid by bank transfer. Node 22, Express 5, MongoDB (Mongoose), TypeScript, zod.
 
+**[Look around in a test account](https://www.nexushq.tech/try/)** (no name, no email, deleted after a day)
+
 A client picks a time and it is held. They pay the coach directly and send the transaction ID. The coach confirms once the money has arrived. The API never handles money.
 
 ## How it keeps bookings right
 
-- **No double booking.** Each booking takes 15-minute steps of the coach's time, and a unique index covers every active step. Two people booking at the same moment cannot both win, even when their sessions have different lengths.
+- **No double booking.** Each booking takes 15-minute steps of the coach's time, and a unique index covers every active step. Two people booking at the same moment cannot both win, even when their sessions have different lengths. How that works, with the code: [Six people, one slot](https://fardanahmed.github.io/writing/six-people-one-slot/).
 - **Holds end by themselves.** An unpaid hold runs out after the hours the coach set. This is checked whenever times are read or booked, so there is no scheduled job to fail. A booking with a payment reference waits for the coach.
 - **Time zones.** Opening hours are wall-clock times in the coach's zone and are stored as UTC. Hours that a clock change skips are not offered.
 - **Monthly fees.** A month can be marked as paid once, also when two phones press at the same moment. The amount is stored with the month, so a later fee change leaves the past alone.
@@ -76,7 +78,7 @@ pnpm dev:memory  # the API with a throwaway database and one demo coach, no Mong
 JWT_SECRET=$(openssl rand -hex 32) docker compose up --build
 ```
 
-Starts the API on port 5000 and MongoDB 7 (data in the `mongo-data` volume, published on 27017).
+Starts the API on port 5000 and MongoDB 7 (data in the `mongo-data` volume, reachable on 27017 from your own computer only). CI builds and starts this on every change and opens a test account in it.
 
 ## Vercel
 
