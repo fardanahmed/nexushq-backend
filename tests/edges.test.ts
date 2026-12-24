@@ -259,3 +259,84 @@ describe('the account', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('a payment confirmed by mistake', () => {
+  const act = (c: C, id: string, body: object) => request(app).patch(`/api/coach/bookings/${id}`).set(c.auth).send(body);
+  const inserted = async (c: C, start: number, extra: object = {}) => (await Booking.create(lesson(c.id, start, extra))).id as string;
+  const soon = () => Math.ceil(Date.now() / DAY) * DAY + 5 * DAY;
+
+  it('goes back to the payment to check, with its reference', async () => {
+    const c = await coach();
+    const [start] = await slots(c);
+    const { body: { token } } = await book(c, start!).expect(201);
+    await request(app).post(`/api/bookings/${token}/payment`).send({ reference: '4471 9203' }).expect(200);
+    const { id } = (await Booking.findOne({ token }))!;
+    await act(c, id, { action: 'confirm' }).expect(200);
+    expect((await act(c, id, { action: 'reopen' }).expect(200)).body.status).toBe('sent');
+    expect((await request(app).get(`/api/bookings/${token}`)).body).toMatchObject({ status: 'sent', reference: '4471 9203', holdUntil: null, meetingLink: '' });
+    await act(c, id, { action: 'reopen' }).expect(409);
+  });
+
+  it('gets the full time to pay again, also when the old one has run out', async () => {
+    const c = await coach();
+    const start = (await slots(c)).find((s) => Date.parse(s) > Date.now() + 5 * DAY)!;
+    const { body: { token } } = await book(c, start).expect(201);
+    const { id } = (await Booking.findOne({ token }))!;
+    await act(c, id, { action: 'confirm' }).expect(200);
+    await Booking.updateOne({ _id: id }, { holdUntil: new Date(Date.now() - DAY) });
+    await request(app).get('/api/coach/bookings').set(c.auth);
+    expect((await act(c, id, { action: 'reopen' }).expect(200)).body.status).toBe('held');
+    const { holdUntil, status } = (await request(app).get(`/api/bookings/${token}`)).body;
+    expect(status).toBe('held');
+    expect(Date.parse(holdUntil) - Date.now()).toBeGreaterThan(c.settings.holdHours * HOUR - 60_000);
+    expect(await slots(c)).not.toContain(start);
+  });
+
+  it('never ends a lesson the tutor wrote in, or one that is over', async () => {
+    const c = await coach();
+    const written = await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.hour, start: new Date(soon()).toISOString(), paid: true, name: 'Hira' }).expect(201);
+    expect(written.body.made).toBe(1);
+    const mine = (await Booking.findOne({ 'client.name': 'Hira' }))!.id as string;
+    const over = await inserted(c, soon() - 20 * DAY, { holdUntil: new Date(soon() - 21 * DAY) });
+    for (const id of [mine, over]) {
+      expect((await act(c, id, { action: 'reopen' }).expect(200)).body.status).toBe('held');
+      await request(app).get('/api/coach/bookings').set(c.auth);
+      expect(await Booking.findById(id)).toMatchObject({ status: 'held', active: true, holdUntil: null });
+    }
+  });
+
+  it('is only for a paid lesson that is confirmed, and only for its tutor', async () => {
+    const c = await coach();
+    const wrong = [{ price: 0 }, { price: 0, monthly: true }, { monthly: true }, { status: 'held' }, { status: 'sent' }, { status: 'cancelled', active: false }, { status: 'expired', active: false }];
+    for (const [i, extra] of wrong.entries()) await act(c, await inserted(c, soon() + i * 2 * HOUR, extra), { action: 'reopen' }).expect(409);
+    const id = await inserted(c, soon() + DAY);
+    const { body } = await request(app).post('/api/auth/register').send({ name: 'Other', email: 'o@example.com', password: 'secret123' });
+    await request(app).patch(`/api/coach/bookings/${id}`).set({ Authorization: `Bearer ${body.token}` }).send({ action: 'reopen' }).expect(409);
+    expect((await Booking.findById(id))!.status).toBe('confirmed');
+  });
+
+  it('and cancelled at the same moment is one or the other', async () => {
+    const c = await coach();
+    for (let i = 0; i < 8; i++) {
+      const id = await inserted(c, soon() + i * 2 * HOUR);
+      const [back, off] = await Promise.all([act(c, id, { action: 'reopen' }), act(c, id, { action: 'cancel' })]);
+      expect(off.status).toBe(200);
+      // Taken back first: nothing was paid, so nothing is owed. Cancelled first: the money has to go back.
+      expect(await Booking.findById(id)).toMatchObject({ status: 'cancelled', active: false, owed: back.status === 409 });
+    }
+  });
+
+  it('and moved at the same moment is not held beyond its new start', async () => {
+    const c = await coach();
+    const id = await inserted(c, soon() + 5 * DAY, { holdUntil: new Date(Date.now() - DAY) });
+    const at = new Date(Math.ceil(Date.now() / HOUR) * HOUR + HOUR);
+    const read = Booking.findOne.bind(Booking);
+    const spy = vi.spyOn(Booking, 'findOne').mockImplementationOnce(((which: object) => read(which).then(async (found) => {
+      await act(c, id, { action: 'reopen' }).expect(200);
+      return found;
+    })) as unknown as typeof Booking.findOne);
+    await act(c, id, { start: at.toISOString() }).expect(200);
+    spy.mockRestore();
+    expect(await Booking.findById(id)).toMatchObject({ status: 'held', start: at, holdUntil: at });
+  });
+});
