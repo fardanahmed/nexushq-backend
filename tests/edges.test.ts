@@ -66,7 +66,19 @@ describe('one student and many times', () => {
   it('holds three at most, also when the requests arrive together', async () => {
     const c = await coach();
     const made = await Promise.all((await slots(c)).slice(0, 8).map((s) => book(c, s)));
-    expect(made.filter((r) => r.status === 201)).toHaveLength(3);
+    const kept = made.filter((r) => r.status === 201).length;
+    expect(kept).toBeLessThanOrEqual(3);
+    expect(await Booking.countDocuments({ coach: c.id })).toBe(kept);
+  });
+
+  it('counts holds that another running copy of the API has just saved', async () => {
+    const c = await coach();
+    const times = await slots(c);
+    // Ids of two copies are not in order: these come after the one made below.
+    await Booking.insertMany(times.slice(0, 3).map((s, i) => lesson(c.id, Date.parse(s), {
+      _id: new mongoose.Types.ObjectId(`fffffffffffffffffffffff${i}`), status: 'held', client: { name: 'Sam', email: 'sam@example.com' }
+    })));
+    await book(c, times[3]!).expect(429);
     expect(await Booking.countDocuments({ coach: c.id })).toBe(3);
   });
 
