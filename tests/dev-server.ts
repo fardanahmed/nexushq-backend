@@ -1,4 +1,5 @@
 // The API with a throwaway in-memory database and one demo coach. For local work and the site's browser tests.
+import { createServer } from 'node:http';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import User from '../src/models/User.js';
@@ -17,4 +18,9 @@ const tutor = await User.create({
 });
 await fillSample(tutor, (name, days) => `demo-${name.replace(/\W/g, '')}-${days}`);
 const port = Number(process.env.PORT) || 5000;
-app.listen(port, () => console.log(`NexusHQ API with a throwaway database on port ${port}`));
+// Every request seems to come from another address: one run of the site's browser tests signs in more often than the limits allow.
+let n = 0;
+createServer((req, res) => {
+  req.headers['x-forwarded-for'] = `10.0.${(n >> 8) & 255}.${n++ & 255}`;
+  app(req, res);
+}).listen(port, () => console.log(`NexusHQ API with a throwaway database on port ${port}`));
