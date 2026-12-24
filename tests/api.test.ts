@@ -8,6 +8,16 @@ describe('health', () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('success');
   });
+
+  it('lets no shared cache keep an answer, and saves sending the same one twice', async () => {
+    const first = await request(app).get('/api/coaches/nobody');
+    expect(first.headers['cache-control']).toBe('private, no-cache');
+    const broken = await request(app).post('/api/auth/login').set('Content-Type', 'application/json').send('{"email":').expect(400);
+    expect(broken.headers['cache-control']).toBe('private, no-cache');
+    const { token } = (await request(app).post('/api/auth/register').send({ name: 'Una', email: 'una@example.com', password: 'secret123' })).body;
+    const list = () => request(app).get('/api/coach/bookings').set('Authorization', `Bearer ${token}`);
+    await list().set('If-None-Match', (await list()).headers.etag!).expect(304);
+  });
 });
 
 describe('contact', () => {

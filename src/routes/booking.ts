@@ -4,7 +4,7 @@ import User, { isOver, type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
-import { addBooking, expireHolds, isDuplicate } from '../lib/bookings.js';
+import { addBooking, cancelBooking, expireHolds, isDuplicate } from '../lib/bookings.js';
 import { localDate, openSlots } from '../lib/slots.js';
 
 const HOUR = 3_600_000;
@@ -142,8 +142,7 @@ bookings.post('/:token/payment', validate(z.object({ reference: z.string().trim(
 });
 
 bookings.post('/:token/cancel', async (_req, res) => {
-  const updated = await Booking.findOneAndUpdate({ _id: res.locals.booking._id, active: true, start: { $gt: new Date() } },
-    { status: 'cancelled', active: false, holdUntil: null });
+  const updated = await cancelBooking({ _id: res.locals.booking._id, start: { $gt: new Date() } });
   if (!updated) {
     res.status(409).json({ message: 'This booking can no longer be cancelled' });
     return;

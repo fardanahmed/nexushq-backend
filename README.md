@@ -32,9 +32,9 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | DELETE | `/api/auth/account` | `{ current }`, deletes the coach and everything kept for them |
 | GET, PUT | `/api/coach/profile` | The coach's sessions, hours, days off, payment details and page address |
 | GET | `/api/coach/visits` | Page visits per day for the last month |
-| GET | `/api/coach/bookings` | The coach's bookings, latest first: the 1500 nearest to now on each side |
+| GET | `/api/coach/bookings` | The coach's bookings, latest first: the 1500 nearest to now on each side, and every one with money to give back |
 | POST | `/api/coach/bookings` | `{ type, start, weeks, paid, monthly?, name, email?, phone? }`, a lesson the coach adds, repeated for up to 12 weeks. Answers `{ made, taken }`; `taken` lists the weeks that were not free |
-| PATCH | `/api/coach/bookings/:id` | `{ action: "confirm" \| "cancel" }`, `{ note }` or `{ start }` to move it |
+| PATCH | `/api/coach/bookings/:id` | `{ action: "confirm" \| "cancel" \| "settled" }`, `{ note }` or `{ start }` to move it. A lesson cancelled after the payment is marked `owed` until the coach says it is settled |
 | GET, POST | `/api/coach/monthly` | Students who pay by the month: `{ name, phone?, fee, dueDay, since }` |
 | PATCH | `/api/coach/monthly/:id` | `{ name, phone, fee, dueDay }`, `{ month, paid }` to mark a month, or `{ ended: true }` |
 | GET | `/api/coaches/:slug` | A coach's public page |

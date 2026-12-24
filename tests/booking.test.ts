@@ -93,6 +93,59 @@ describe('booking and paying by transfer', () => {
   });
 });
 
+describe('money to give back', () => {
+  const setUp = async () => {
+    const c = await coach();
+    const times = await slots(c.slug, c.hour);
+    const read = async (id: string) => (await request(app).get('/api/coach/bookings').set(c.auth)).body.items.find((b: { _id: string }) => b._id === id);
+    const act = (id: string, action: string) => request(app).patch(`/api/coach/bookings/${id}`).set(c.auth).send({ action });
+    const make = async (n: number, type = c.hour) => {
+      const { token } = (await book(c.slug, type, times[n]!, `p${n}@example.com`).expect(201)).body;
+      return { token, id: (await Booking.findOne({ token }))!.id as string };
+    };
+    const pay = (token: string) => request(app).post(`/api/bookings/${token}/payment`).send({ reference: 'TX 1' }).expect(200);
+    const cancel = (token: string) => request(app).post(`/api/bookings/${token}/cancel`);
+    return { c, read, act, make, pay, cancel };
+  };
+
+  it('is noted when a paid lesson is cancelled, by either side, and not when nothing was paid', async () => {
+    const { c, read, act, make, pay, cancel } = await setUp();
+    const [held, sent, confirmed, byTutor, free] = [await make(0), await make(1), await make(2), await make(3), await make(4, c.call)];
+    for (const b of [sent, confirmed, byTutor]) await pay(b.token);
+    for (const b of [confirmed, byTutor]) await act(b.id, 'confirm').expect(200);
+    expect((await read(confirmed.id)).owed).toBe(false);
+    for (const b of [held, sent, confirmed, free]) await cancel(b.token).expect(200);
+    await act(byTutor.id, 'cancel').expect(200);
+    const owed = [];
+    for (const b of [held, sent, confirmed, byTutor, free]) owed.push((await read(b.id)).owed);
+    expect(owed).toEqual([false, true, true, true, false]);
+  });
+
+  it('is not lost when a cancel and a confirm arrive together', async () => {
+    const { read, act, make, pay, cancel } = await setUp();
+    for (let n = 0; n < 6; n++) {
+      const b = await make(n);
+      await pay(b.token);
+      await Promise.all([act(b.id, 'confirm'), cancel(b.token)]);
+      expect(await read(b.id)).toMatchObject({ status: 'cancelled', owed: true });
+    }
+  });
+
+  it('is settled once, by the tutor it belongs to, and changes nothing else', async () => {
+    const { read, act, make, pay, cancel } = await setUp();
+    const b = await make(0);
+    await act(b.id, 'settled').expect(409);
+    await pay(b.token);
+    await cancel(b.token).expect(200);
+    const before = await read(b.id);
+    const other = await coach('d@example.com', 'Bilal');
+    await request(app).patch(`/api/coach/bookings/${b.id}`).set(other.auth).send({ action: 'settled' }).expect(409);
+    await act(b.id, 'settled').expect(200);
+    expect(await read(b.id)).toEqual({ ...before, owed: false });
+    expect((await act(b.id, 'settled').expect(409)).body.message).toMatch(/has changed/);
+  });
+});
+
 describe('privacy', () => {
   it('shows no email, payment or meeting details on the public page', async () => {
     const c = await coach();
