@@ -33,11 +33,11 @@ export const localDate = (timeZone: string, at: number): string => new Date(wall
 export const ticks = (start: number, minutes: number): number[] =>
   Array.from({ length: minutes / STEP_MIN }, (_, i) => start / (STEP_MIN * MIN) + i);
 
-// The same wall-clock time some weeks later, also when the clocks change in between.
-export function weeksLater(timeZone: string, at: number, weeks: number): number | null {
+// The same wall-clock time some days later, also when the clocks change in between.
+export function daysLater(timeZone: string, at: number, days: number): number | null {
   // When the clocks go back, one wall-clock time is two moments. The first lesson is the one that was picked.
-  if (!weeks) return at;
-  const wall = wallClock(timeZone, at) + weeks * 7 * 24 * 60 * MIN;
+  if (!days) return at;
+  const wall = wallClock(timeZone, at) + days * 24 * 60 * MIN;
   return toUtc(timeZone, new Date(wall).toISOString().slice(0, 10), (wall / MIN) % (24 * 60));
 }
 

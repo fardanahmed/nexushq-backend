@@ -7,8 +7,8 @@ import monthly from './monthly.js';
 import push from './push.js';
 import { currency, readableId, validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
-import { localDate, STEP_MIN, ticks, toMinutes, weeksLater } from '../lib/slots.js';
-import { addBooking, cancelBooking, expireHolds, isDuplicate, reopenBooking } from '../lib/bookings.js';
+import { daysLater, localDate, STEP_MIN, ticks, toMinutes } from '../lib/slots.js';
+import { addBookings, cancelBooking, expireHolds, isDuplicate, reopenBooking } from '../lib/bookings.js';
 
 const router = Router();
 router.use(authenticate);
@@ -101,7 +101,9 @@ router.post('/bookings', validate(z.object({
   type: z.string().max(40),
   start: quarter,
   weeks: z.number().int().min(1).max(12).default(1),
-  // Whose clock the weeks are counted on, for a student abroad. The coach's own when left out.
+  // Days after the first one, for a student who comes several times a week. Each of them is repeated.
+  days: z.array(z.number().int().min(0).max(6)).min(1).refine((d) => new Set(d).size === d.length, 'name each day once').default([0]),
+  // Whose clock the days are counted on, for a student abroad. The coach's own when left out.
   zone: zone.optional(),
   paid: z.boolean(),
   // Covered by the student's monthly fee, so the lesson itself costs nothing.
@@ -117,29 +119,29 @@ router.post('/bookings', validate(z.object({
     return;
   }
   await expireHolds(coach._id);
-  const { start, weeks, zone: clock = coach.timeZone, paid, monthly: covered, name, email, phone } = req.body;
+  const { start, weeks, days, zone: clock = coach.timeZone, paid, monthly: covered, name, email, phone } = req.body;
   const price = covered ? 0 : type.price;
-  const taken: string[] = [];
-  let made = 0;
+  const first = Date.parse(start);
+  const free: number[] = [];
+  const taken: number[] = [];
   for (let week = 0; week < weeks; week++) {
-    const at = weeksLater(clock, Date.parse(start), week);
-    if (at === null) {
-      // The clocks skip this time that week, so it is as good as taken.
-      taken.push(new Date(Date.parse(start) + week * 7 * 24 * 3_600_000).toISOString());
-      continue;
-    }
-    try {
-      if (await addBooking(coach, type, at, { price, monthly: covered, status: paid || !price ? 'confirmed' : 'held', client: { name, email, phone } })) made++;
-    } catch (err) {
-      if (!isDuplicate(err)) throw err;
-      taken.push(new Date(at).toISOString());
+    for (const day of days) {
+      const at = daysLater(clock, first, week * 7 + day);
+      // The clocks skip this time that day, so it is as good as taken.
+      if (at === null) taken.push(first + (week * 7 + day) * 24 * 3_600_000);
+      else free.push(at);
     }
   }
-  if (!made) {
+  const lost = await addBookings(coach, type, free, { price, monthly: covered, status: paid || !price ? 'confirmed' : 'held', client: { name, email, phone } });
+  if (!lost) {
+    res.status(404).json({ message: 'This session is no longer offered' });
+    return;
+  }
+  if (lost.length === free.length) {
     res.status(409).json({ message: TAKEN });
     return;
   }
-  res.status(201).json({ made, taken });
+  res.status(201).json({ made: free.length - lost.length, taken: [...taken, ...lost].sort((a, b) => a - b).map((at) => new Date(at).toISOString()) });
 });
 
 router.get('/visits', async (_req, res) => {

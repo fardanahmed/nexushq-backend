@@ -5,7 +5,7 @@ import Booking from '../src/models/Booking.js';
 import User from '../src/models/User.js';
 import MonthlyStudent from '../src/models/MonthlyStudent.js';
 import Visit from '../src/models/Visit.js';
-import { localDate, weeksLater } from '../src/lib/slots.js';
+import { daysLater, localDate } from '../src/lib/slots.js';
 
 vi.mock('express-rate-limit', () => ({ rateLimit: () => (_req: unknown, _res: unknown, next: () => void) => next() }));
 
@@ -64,6 +64,71 @@ describe('lessons the coach writes in', () => {
     }
   });
 
+  describe('on several days of the week', () => {
+    const DAY = 86_400_000;
+    const at = (start: string, days: number) => new Date(Date.parse(start) + days * DAY).toISOString();
+    const add = (c: { auth: object; type: string }, body: object) =>
+      request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start: '2027-01-04T12:00:00.000Z', paid: true, name: 'Hira', ...body });
+    const starts = async (auth: object) => (await items(auth)).map((b: { start: string }) => b.start).sort();
+
+    it('makes twelve for three days over four weeks, whatever order the days come in', async () => {
+      const c = await coach();
+      const start = '2027-01-04T12:00:00.000Z';
+      expect((await add(c, { weeks: 4, days: [4, 0, 2] }).expect(201)).body).toEqual({ made: 12, taken: [] });
+      expect(await starts(c.auth)).toEqual([0, 2, 4, 7, 9, 11, 14, 16, 18, 21, 23, 25].map((d) => at(start, d)));
+      const tokens = (await items(c.auth)).map((b: { token: string }) => b.token);
+      expect(new Set(tokens).size).toBe(12);
+    });
+
+    it('names the ones that are taken, in the order of time', async () => {
+      const c = await coach();
+      const start = '2027-01-04T12:00:00.000Z';
+      // Half an hour of overlap is enough.
+      for (const day of [9, 2]) await add(c, { start: new Date(Date.parse(at(start, day)) + 1_800_000).toISOString() }).expect(201);
+      expect((await add(c, { weeks: 2, days: [4, 2, 0] }).expect(201)).body).toEqual({ made: 4, taken: [at(start, 2), at(start, 9)] });
+      const { body } = await add(c, { weeks: 2, days: [4, 2, 0] }).expect(409);
+      expect(body.message).toMatch(/already have a lesson/);
+      expect(await items(c.auth)).toHaveLength(6);
+    });
+
+    it('stays on the clock of the student when it changes between two of the days', async () => {
+      const c = await coach();
+      // Friday 26 and Monday 29 March 2027, five in the afternoon in London. The clocks change on the 28th.
+      await add(c, { start: '2027-03-26T17:00:00.000Z', days: [0, 3], zone: 'Europe/London' }).expect(201);
+      expect(await starts(c.auth)).toEqual(['2027-03-26T17:00:00.000Z', '2027-03-29T16:00:00.000Z']);
+      // 01:30 does not exist in London on the 28th.
+      const { body } = await add(c, { start: '2027-03-26T01:30:00.000Z', days: [0, 1, 2], zone: 'Europe/London' }).expect(201);
+      expect(body).toEqual({ made: 2, taken: ['2027-03-28T01:30:00.000Z'] });
+    });
+
+    it('refuses days that make no sense', async () => {
+      const c = await coach();
+      for (const days of [[], [0, 0], [7], [-1], [1.5], ['1'], 3, [0, 1, 2, 3, 4, 5, 6, 0]]) await add(c, { days }).expect(400);
+      expect(await items(c.auth)).toEqual([]);
+    });
+
+    it('fills twelve weeks in one go, and two at the same moment share the times', async () => {
+      const c = await coach();
+      const all = { weeks: 12, days: [0, 1, 2, 3, 4, 5, 6] };
+      const two = await Promise.all([add(c, all), add(c, all)]);
+      const made = two.map((r) => r.body.made ?? 0);
+      expect(made[0]! + made[1]!).toBe(84);
+      expect(await Booking.countDocuments()).toBe(84);
+      for (const r of two) if (r.status === 201) expect(r.body.taken).toHaveLength(84 - r.body.made);
+    });
+
+    it('leaves nothing behind when the account is deleted at the same moment', async () => {
+      const c = await coach();
+      const save = Booking.insertMany.bind(Booking) as (...args: unknown[]) => Promise<unknown>;
+      vi.spyOn(Booking, 'insertMany').mockImplementationOnce((async (...args: unknown[]) => {
+        await request(app).delete('/api/auth/account').set(c.auth).send({ current: 'secret123' }).expect(204);
+        return save(...args);
+      }) as unknown as typeof Booking.insertMany);
+      await add(c, { weeks: 2, days: [0, 2] }).expect(404);
+      expect(await Booking.countDocuments()).toBe(0);
+    });
+  });
+
   it('keeps an unpaid one until the coach decides, with no time limit', async () => {
     const c = await coach();
     const [start] = await slots(c);
@@ -73,7 +138,7 @@ describe('lessons the coach writes in', () => {
 
   it('keeps the wall-clock time when summer time starts', () => {
     // London, 24 March 2027 at 17:00. The clocks go forward on 28 March.
-    expect(new Date(weeksLater('Europe/London', Date.parse('2027-03-24T17:00:00Z'), 1)!).toISOString()).toBe('2027-03-31T16:00:00.000Z');
+    expect(new Date(daysLater('Europe/London', Date.parse('2027-03-24T17:00:00Z'), 7)!).toISOString()).toBe('2027-03-31T16:00:00.000Z');
   });
 });
 
