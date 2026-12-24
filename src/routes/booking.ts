@@ -88,9 +88,10 @@ coaches.post('/:slug/bookings', validate(request), async (req, res) => {
       res.status(404).json({ message: GONE });
       return;
     }
-    // Counted after saving, and only what came before this one, so requests that arrive together cannot all slip through.
+    // Counted after saving: of requests that arrive together, on any copy of the API, the fourth always sees three others.
+    // It may turn one away too many at that moment, never one too few.
     const open = await Booking.find({
-      coach: coach._id, 'client.email': email, active: true, start: { $gt: new Date() }, _id: { $lt: booking._id },
+      coach: coach._id, 'client.email': email, active: true, start: { $gt: new Date() }, _id: { $ne: booking._id },
       $or: [{ status: { $in: ['held', 'sent'] } }, { price: 0, monthly: { $ne: true } }]
     }).select('status');
     const full = open.filter((b) => b.status === 'held').length >= MAX_HOLDS ? 'You already have three unpaid bookings here. Pay for one or cancel it first.'
