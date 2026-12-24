@@ -55,6 +55,7 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | POST | `/api/bookings/:token/payment` | `{ reference }` |
 | POST | `/api/bookings/:token/cancel` | Cancels it |
 | POST | `/api/contact` | `{ name, email, subject, message }` |
+| GET | `/api/contact` | `{ last7Days }`, how many messages came in. Only the number |
 
 `/api/auth/me`, `/api/auth/password`, `/api/auth/recovery`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, new bookings 30, test accounts 5, wrong recovery codes 10 per account, other public booking calls 300, a signed-in coach 600, calendars 600. When the database does not answer, the API says 503 after some seconds and recovers by itself. CORS only allows the origins in `CORS_ORIGIN`.
 

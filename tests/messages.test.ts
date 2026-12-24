@@ -21,4 +21,6 @@ it('shows what came in through the contact form in the last days', async () => {
   expect(said).toHaveLength(5);
   expect(said.join('')).not.toMatch(/\p{Cc}/u);
   expect(await messages(30)).toContain('Old question');
+  // Anyone may ask this, so it is a number and nothing else.
+  expect((await request(app).get('/api/contact').expect(200)).body).toEqual({ last7Days: 2 });
 });
