@@ -24,5 +24,8 @@ const bookingSchema = new mongoose.Schema({
 // The database refuses a second live booking that shares any quarter hour with another one.
 bookingSchema.index({ coach: 1, ticks: 1 }, { unique: true, partialFilterExpression: { active: true } });
 bookingSchema.index({ coach: 1, start: -1 });
+// Both are asked on every booking. Without them the database reads all lessons the coach ever had.
+bookingSchema.index({ coach: 1, holdUntil: 1 }, { partialFilterExpression: { status: 'held' } });
+bookingSchema.index({ coach: 1, 'client.email': 1 }, { partialFilterExpression: { active: true } });
 
 export default mongoose.model('Booking', bookingSchema);

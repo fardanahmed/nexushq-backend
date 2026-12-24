@@ -1,17 +1,18 @@
-import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import User, { isOver, type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
-import { expireHolds, isDuplicate } from '../lib/bookings.js';
-import { localDate, openSlots, ticks } from '../lib/slots.js';
+import { addBooking, expireHolds, isDuplicate } from '../lib/bookings.js';
+import { localDate, openSlots } from '../lib/slots.js';
 
 const HOUR = 3_600_000;
 const NOTICE = 2 * HOUR;
 const DAYS = 21;
 const MAX_HOLDS = 3;
+const MAX_OPEN = 10;
+const GONE = 'No booking page at this address';
 
 export const coaches = Router();
 export const bookings = Router();
@@ -19,7 +20,7 @@ export const bookings = Router();
 coaches.param('slug', async (_req, res, next, slug: string) => {
   const coach = await User.findOne({ slug: slug.toLowerCase() });
   if (!coach || isOver(coach)) {
-    res.status(404).json({ message: 'No booking page at this address' });
+    res.status(404).json({ message: GONE });
     return;
   }
   res.locals.coach = coach;
@@ -78,17 +79,27 @@ coaches.post('/:slug/bookings', validate(request), async (req, res) => {
     return;
   }
   const { name, email, phone } = req.body;
-  if (await Booking.countDocuments({ coach: coach._id, 'client.email': email, status: 'held' }) >= MAX_HOLDS) {
-    res.status(429).json({ message: 'You already have three unpaid bookings here. Pay for one or cancel it first.' });
-    return;
-  }
   const paid = type.price > 0;
   try {
-    const booking = await Booking.create({
-      coach: coach._id, token: randomBytes(18).toString('base64url'), title: type.title, minutes: type.minutes, price: type.price,
-      currency: coach.currency, start: new Date(start), ticks: ticks(start, type.minutes), status: paid ? 'held' : 'confirmed',
-      holdUntil: paid ? new Date(Math.min(Date.now() + coach.holdHours * HOUR, start)) : null, client: { name, email, phone }
+    const booking = await addBooking(coach, type, start, {
+      status: paid ? 'held' : 'confirmed', holdUntil: paid ? new Date(Math.min(Date.now() + coach.holdHours * HOUR, start)) : null, client: { name, email, phone }
     });
+    if (!booking) {
+      res.status(404).json({ message: GONE });
+      return;
+    }
+    // Counted after saving, and only what came before this one, so requests that arrive together cannot all slip through.
+    const open = await Booking.find({
+      coach: coach._id, 'client.email': email, active: true, start: { $gt: new Date() }, _id: { $lt: booking._id },
+      $or: [{ status: { $in: ['held', 'sent'] } }, { price: 0, monthly: { $ne: true } }]
+    }).select('status');
+    const full = open.filter((b) => b.status === 'held').length >= MAX_HOLDS ? 'You already have three unpaid bookings here. Pay for one or cancel it first.'
+      : open.length >= MAX_OPEN ? `You already have ten bookings here that ${coach.name} has not confirmed. Wait for an answer or cancel one first.` : '';
+    if (full) {
+      await booking.deleteOne();
+      res.status(429).json({ message: full });
+      return;
+    }
     res.status(201).json({ token: booking.token });
   } catch (err) {
     if (!isDuplicate(err)) throw err;
@@ -101,7 +112,7 @@ bookings.param('token', async (_req, res, next, token: string) => {
   const found = await Booking.findOne({ token });
   if (found) await expireHolds(found.coach);
   const booking = found && await Booking.findById(found._id).populate<{ coach: Coach }>('coach');
-  if (!booking?.coach) {
+  if (!booking?.coach || isOver(booking.coach)) {
     res.status(404).json({ message: 'Booking not found' });
     return;
   }

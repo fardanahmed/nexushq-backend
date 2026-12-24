@@ -12,9 +12,12 @@ import { fillSample, sampleProfile } from '../lib/sample.js';
 
 const router = Router();
 
-// bcrypt reads only the first 72 bytes of a password.
+// bcrypt reads only the first 72 bytes of a password. An Urdu letter takes two.
+const newPassword = z.string().min(8).refine((p) => Buffer.byteLength(p) <= 72, 'too long, use a shorter one');
+// Matches no password. Compared when nobody has the email, so that both answers take the same time.
+const NOBODY = `$2b$10$${'x'.repeat(53)}`;
 const login = z.object({ email: z.email(), password: z.string().min(1).max(72) });
-const register = z.object({ name: z.string().trim().min(1).max(80), email: z.email(), password: z.string().min(8).max(72) });
+const register = z.object({ name: z.string().trim().min(1).max(80), email: z.email().max(200), password: newPassword });
 
 const sign = (id: string): string => jwt.sign({ id }, process.env.JWT_SECRET as string, { expiresIn: '7d' });
 
@@ -23,7 +26,7 @@ router.post('/register', validate(register), async (req, res) => {
     res.status(409).json({ message: 'Email already registered' });
     return;
   }
-  const base = req.body.name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'coach';
+  const base = req.body.name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30).replace(/^-|-$/g, '') || 'coach';
   const unique = `${base}-${randomBytes(3).toString('hex')}`;
   const create = (slug: string) => User.create({ ...req.body, slug });
   try {
@@ -41,7 +44,8 @@ router.post('/register', validate(register), async (req, res) => {
 
 router.post('/login', validate(login), async (req, res) => {
   const user = await User.findOne({ email: req.body.email.toLowerCase() });
-  if (!user || !(await bcrypt.compare(req.body.password, user.password))) {
+  const right = await bcrypt.compare(req.body.password, user?.password ?? NOBODY);
+  if (!user || !right) {
     res.status(401).json({ message: 'Invalid email or password' });
     return;
   }
@@ -77,7 +81,7 @@ router.get('/me', authenticate, async (_req, res) => {
 
 const WRONG = 'That is not your current password';
 
-router.put('/password', authenticate, validate(z.object({ current: z.string().max(72), next: z.string().min(8).max(72) })), async (req, res) => {
+router.put('/password', authenticate, validate(z.object({ current: z.string().max(72), next: newPassword })), async (req, res) => {
   const user = await User.findById(res.locals.userId);
   if (!user || !(await bcrypt.compare(req.body.current, user.password))) {
     res.status(403).json({ message: WRONG });

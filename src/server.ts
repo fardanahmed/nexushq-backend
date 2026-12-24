@@ -3,6 +3,9 @@ import mongoose from 'mongoose';
 import { app } from './app.js';
 import { connectDB } from './lib/db.js';
 
+// Without a proxy in front, anyone could write a made-up address into the request and dodge the limits.
+app.set('trust proxy', Number(process.env.TRUST_PROXY) || false);
+
 const PORT: number = parseInt(process.env.PORT as string, 10) || 5000;
 
 // Boot Sequence: Connect to the database FIRST, then open the port
