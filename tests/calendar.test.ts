@@ -25,6 +25,8 @@ const lesson = (c: C, days: number, extra: object = {}) => Booking.create({
   coach: c.id, token: `token-${++n}`, title: 'Maths', minutes: 60, price: 2500, currency: 'PKR', start: new Date(noon + days * DAY), ticks: ticks(noon + days * DAY, 60),
   status: 'confirmed', client: { name: 'Sana Malik', email: 'sana@example.com', phone: '0300 1234567' }, reference: '4471 9203', note: 'pays late', ...extra
 });
+// Without ids and times, whose digits can look like a price or a phone number.
+const words = (ics: string) => ics.replace(/^(UID|DT\w+|SEQUENCE):.*$/gm, '');
 const make = async (c: C): Promise<string> => (await request(app).post('/api/coach/calendar').set(c.auth).expect(201)).body.path;
 const read = (path: string) => request(app).get(`/api${path}`).buffer(true).parse((res, done) => {
   const parts: Buffer[] = [];
@@ -95,6 +97,8 @@ describe('the calendar', () => {
     // This one ran out a minute ago, but nobody has looked since.
     await lesson(c, 6, { status: 'held', holdUntil: new Date(Date.now() - 60_000) });
     for (const days of [-61, -59, 699, 701]) await lesson(c, days);
+    // A time that looks like the price: 16:25:00.
+    await Booking.collection.updateOne({ _id: sure._id }, { $set: { updatedAt: new Date('2026-12-24T16:25:00Z') } });
     const path = await make(c);
     const res = await read(path).expect(200);
     expect(res.headers['content-type']).toBe('text/calendar; charset=utf-8');
@@ -103,7 +107,7 @@ describe('the calendar', () => {
     expect(found.map((e) => [Math.round((e.start.getTime() - noon) / DAY), e.status])).toEqual([[-59, 'CONFIRMED'], [1, 'CONFIRMED'], [2, 'TENTATIVE'], [3, 'TENTATIVE'], [699, 'CONFIRMED']]);
     expect(found[1]).toMatchObject({ summary: 'Sana Malik, Maths', description: link, start: sure.start, end: new Date(sure.start.getTime() + 3_600_000) });
     expect(new Set(found.map((e) => e.uid)).size).toBe(5);
-    expect(res.body.toString()).not.toMatch(/0300|sana@|4471|pays late|2500|PKR|token-/);
+    expect(words(res.body.toString())).not.toMatch(/0300|sana@|4471|pays late|2500|PKR|token-/);
     // The same bytes when nothing has changed, so a program that asks every few minutes gets a short answer.
     expect(await text(path)).toBe(res.body.toString());
     await read(path).set('If-None-Match', res.headers.etag!).expect(304);
@@ -161,7 +165,7 @@ describe('one lesson for the student', () => {
     const b = await lesson(c, 1);
     const ics = await text(`/bookings/${b.token}/lesson.ics`);
     expect(events(ics)).toEqual([expect.objectContaining({ summary: 'Ayesha Khan, Maths', description: link, start: b.start, status: 'CONFIRMED' })]);
-    expect(ics).not.toMatch(/Sana|0300|sana@|4471|pays late|c@example/);
+    expect(words(ics)).not.toMatch(/Sana|0300|sana@|4471|pays late|c@example/);
     for (const status of ['held', 'sent', 'cancelled', 'expired']) {
       await Booking.updateOne({ _id: b._id }, { status });
       await request(app).get(`/api/bookings/${b.token}/lesson.ics`).expect(404);
