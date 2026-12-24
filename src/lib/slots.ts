@@ -35,6 +35,8 @@ export const ticks = (start: number, minutes: number): number[] =>
 
 // The same wall-clock time some weeks later, also when the clocks change in between.
 export function weeksLater(timeZone: string, at: number, weeks: number): number | null {
+  // When the clocks go back, one wall-clock time is two moments. The first lesson is the one that was picked.
+  if (!weeks) return at;
   const wall = wallClock(timeZone, at) + weeks * 7 * 24 * 60 * MIN;
   return toUtc(timeZone, new Date(wall).toISOString().slice(0, 10), (wall / MIN) % (24 * 60));
 }

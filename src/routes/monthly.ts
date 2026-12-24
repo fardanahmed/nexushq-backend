@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import User from '../models/User.js';
 import MonthlyStudent from '../models/MonthlyStudent.js';
-import { readableId, validate } from '../middleware/validate.js';
+import { currency, readableId, validate } from '../middleware/validate.js';
 
 // Mounted under /api/coach, which has already checked who is signed in.
 const router = Router();
@@ -26,7 +26,7 @@ router.get('/', async (_req, res) => {
   res.json({ items: await MonthlyStudent.find({ coach: res.locals.userId }).sort({ ended: 1, name: 1 }).limit(LISTED).select('name phone fee currency dueDay since ended paid') });
 });
 
-router.post('/', validate(student.extend({ since: month })), async (req, res) => {
+router.post('/', validate(student.extend({ since: month, currency: currency.optional() })), async (req, res) => {
   const coach = await User.findById(res.locals.userId);
   if (!coach) {
     res.status(401).json({ message: 'Unauthorized' });
@@ -36,7 +36,7 @@ router.post('/', validate(student.extend({ since: month })), async (req, res) =>
     res.status(409).json({ message: `You can keep up to ${LIMIT} monthly students.` });
     return;
   }
-  res.status(201).json(await MonthlyStudent.create({ ...req.body, coach: coach._id, currency: coach.currency }));
+  res.status(201).json(await MonthlyStudent.create({ currency: coach.currency, ...req.body, coach: coach._id }));
 });
 
 router.patch('/:id', validate(z.union([
