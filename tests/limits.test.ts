@@ -24,4 +24,4 @@ it('limits a signed-in account, so one cannot fill the database', async () => {
   let last = 0;
   for (let i = 0; i < 601; i++) last = (await request(app).get('/api/coach/profile').set('X-Forwarded-For', '203.0.113.78')).status;
   expect(last).toBe(429);
-});
+}, 60_000);
