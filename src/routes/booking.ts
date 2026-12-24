@@ -4,7 +4,7 @@ import User, { isOver, type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
-import { addBooking, cancelBooking, expireHolds, isDuplicate } from '../lib/bookings.js';
+import { addBooking, cancelBooking, expireHolds, isDuplicate, plainNumber } from '../lib/bookings.js';
 import { localDate, openSlots } from '../lib/slots.js';
 
 const HOUR = 3_600_000;
@@ -58,13 +58,15 @@ coaches.get('/:slug/slots', async (req, res) => {
   res.json({ slots: (await free(res.locals.coach, type.minutes)).map((t) => new Date(t).toISOString()) });
 });
 
+const isWhole = (number: string) => /^\d{10,15}$/.test(number);
 const request = z.object({
   type: z.string().max(40),
   start: z.iso.datetime(),
   name: z.string().trim().min(1).max(80),
-  email: z.email().max(200).toLowerCase(),
+  email: z.union([z.literal(''), z.email().max(200).toLowerCase()], 'Invalid email address').default(''),
   phone: z.string().trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only').default('')
-});
+}).refine((b) => b.email || b.phone, 'Add a WhatsApp number or an email, so your tutor can reach you')
+  .refine((b) => b.email || !b.phone || isWhole(plainNumber(b.phone)), { path: ['phone'], error: 'use the whole number, 10 to 15 digits' });
 
 coaches.post('/:slug/bookings', validate(request), async (req, res) => {
   const coach: Coach = res.locals.coach;
@@ -79,10 +81,11 @@ coaches.post('/:slug/bookings', validate(request), async (req, res) => {
     return;
   }
   const { name, email, phone } = req.body;
+  const number = isWhole(plainNumber(phone)) ? plainNumber(phone) : '';
   const paid = type.price > 0;
   try {
     const booking = await addBooking(coach, type, start, {
-      status: paid ? 'held' : 'confirmed', holdUntil: paid ? new Date(Math.min(Date.now() + coach.holdHours * HOUR, start)) : null, client: { name, email, phone }
+      status: paid ? 'held' : 'confirmed', holdUntil: paid ? new Date(Math.min(Date.now() + coach.holdHours * HOUR, start)) : null, client: { name, email, phone }, number
     });
     if (!booking) {
       res.status(404).json({ message: GONE });
@@ -91,8 +94,12 @@ coaches.post('/:slug/bookings', validate(request), async (req, res) => {
     // Counted after saving: of requests that arrive together, on any copy of the API, the fourth always sees three others.
     // It may turn one away too many at that moment, never one too few.
     const open = await Booking.find({
-      coach: coach._id, 'client.email': email, active: true, start: { $gt: new Date() }, _id: { $ne: booking._id },
-      $or: [{ status: { $in: ['held', 'sent'] } }, { price: 0, monthly: { $ne: true } }]
+      coach: coach._id, active: true, start: { $gt: new Date() }, _id: { $ne: booking._id },
+      $and: [
+        // The same student by email or by number. An empty one is nobody.
+        { $or: [...(email ? [{ 'client.email': email }] : []), ...(number ? [{ number }] : [])] },
+        { $or: [{ status: { $in: ['held', 'sent'] } }, { price: 0, monthly: { $ne: true } }] }
+      ]
     }).select('status');
     const full = open.filter((b) => b.status === 'held').length >= MAX_HOLDS ? 'You already have three unpaid bookings here. Pay for one or cancel it first.'
       : open.length >= MAX_OPEN ? `You already have ten bookings here that ${coach.name} has not confirmed. Wait for an answer or cancel one first.` : '';

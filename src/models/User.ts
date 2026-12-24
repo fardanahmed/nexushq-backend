@@ -5,6 +5,8 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, trim: true, lowercase: true },
   password: { type: String, required: true, minlength: 8 },
   passwordAt: { type: Date },
+  // Hash of the code that sets a new password. Missing on test accounts and on accounts from before there were codes.
+  recovery: { type: String },
   name: { type: String, required: true, trim: true },
   slug: { type: String, required: true, unique: true },
   headline: { type: String, default: '' },
@@ -21,8 +23,10 @@ const userSchema = new mongoose.Schema({
   demoUntil: { type: Date, default: null, index: true }
 }, { timestamps: true });
 
+export const hashPassword = (password: string): Promise<string> => bcrypt.hash(password, 10);
+
 userSchema.pre('save', async function () {
-  if (this.isModified('password')) this.password = await bcrypt.hash(this.password, 10);
+  if (this.isModified('password')) this.password = await hashPassword(this.password);
 });
 
 export const isOver = (user: { demoUntil?: Date | null }): boolean => !!user.demoUntil && user.demoUntil.getTime() <= Date.now();

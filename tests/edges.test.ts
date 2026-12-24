@@ -31,6 +31,73 @@ const lesson = (coachId: string, start: number, extra: object = {}) => ({
   status: 'confirmed', client: { name: 'Hira', email: 'hira@example.com' }, ...extra
 });
 
+describe('a student with only a WhatsApp number', () => {
+  const by = (c: C, start: string, contact: object, type = c.hour) =>
+    request(app).post(`/api/coaches/${c.slug}/bookings`).send({ type, start, name: 'Sam', ...contact });
+
+  it('can book, and the tutor sees the number as it was typed', async () => {
+    const c = await coach();
+    const { body } = await by(c, (await slots(c))[0]!, { phone: '0300 1234567' }).expect(201);
+    const [item] = (await request(app).get('/api/coach/bookings').set(c.auth)).body.items;
+    expect(item.client).toEqual({ name: 'Sam', email: '', phone: '0300 1234567' });
+    expect((await request(app).get(`/api/bookings/${body.token}`)).body.client).toEqual({ name: 'Sam' });
+  });
+
+  it('needs one way to be reached', async () => {
+    const c = await coach();
+    const [start] = await slots(c);
+    const says = async (contact: object) => (await by(c, start!, contact).expect(400)).body.message;
+    for (const none of [{}, { email: '', phone: '' }, { phone: '  ' }]) expect(await says(none)).toBe('Add a WhatsApp number or an email, so your tutor can reach you');
+    for (const phone of ['0300 123', '+', '(- )', '00 12345678', '1234567890123456']) expect(await says({ phone })).toBe('phone: use the whole number, 10 to 15 digits');
+    expect(await says({ email: 'sam@', phone: '0300 1234567' })).toBe('email: Invalid email address');
+    await by(c, start!, { email: 'sam@example.com', phone: '0300 123' }).expect(201);
+  });
+
+  it('gets three unpaid bookings for one number, however it is written, or one email', async () => {
+    const c = await coach();
+    const times = await slots(c);
+    await by(c, times[0]!, { phone: '0300 1234567' }).expect(201);
+    await by(c, times[1]!, { phone: '+92 300 1234567', email: 'a@example.com' }).expect(201);
+    await by(c, times[2]!, { phone: '0092-300-1234567', email: 'b@example.com' }).expect(201);
+    await by(c, times[3]!, { phone: '(0300) 123 4567', email: 'c@example.com' }).expect(429);
+    await by(c, times[3]!, { phone: '0300 1234568' }).expect(201);
+    // By now two with this email or this number, then three.
+    await by(c, times[4]!, { phone: '0300 1234568', email: 'z@example.com' }).expect(201);
+    await by(c, times[5]!, { email: 'z@example.com' }).expect(201);
+    await by(c, times[6]!, { phone: '0300 1234568', email: 'z@example.com' }).expect(429);
+    expect(await Booking.countDocuments({ coach: c.id })).toBe(6);
+  });
+
+  it('cannot get around that by asking many times at once', async () => {
+    const c = await coach();
+    const answers = await Promise.all((await slots(c)).slice(0, 8).map((s, i) => by(c, s, { phone: i % 2 ? '03001234567' : '+923001234567' })));
+    for (const { status } of answers) expect([201, 429]).toContain(status);
+    expect(await Booking.countDocuments({ coach: c.id })).toBeLessThanOrEqual(3);
+  });
+
+  it('is not mixed up with others who left the same field empty or half filled in', async () => {
+    const c = await coach();
+    const times = await slots(c);
+    // Written in by the tutor, with no way to reach the student.
+    await Booking.insertMany(times.slice(0, 12).map((s) => lesson(c.id, Date.parse(s), { status: 'held', client: { name: 'Hira', email: '', phone: '' } })));
+    await by(c, times[12]!, { phone: '0300 1234567' }).expect(201);
+    for (let i = 13; i < 18; i++) await by(c, times[i]!, { email: `s${i}@example.com`, phone: '0300' }).expect(201);
+  });
+
+  it('is counted through an index', async () => {
+    const c = await coach();
+    const now = Math.floor(Date.now() / HOUR) * HOUR;
+    await Booking.insertMany(Array.from({ length: 300 }, (_, i) => lesson(c.id, now + i * HOUR, { price: 0 })));
+    const find = vi.spyOn(Booking, 'find');
+    const free = (await slots(c)).at(-1)!;
+    await by(c, free, { phone: '0300 1234567', email: 'sam@example.com' }).expect(201);
+    const filter = find.mock.calls.map(([f]) => f as object).find((f) => '$and' in f || '$or' in f)!;
+    find.mockRestore();
+    const plan = await Booking.collection.find(Booking.find(filter).cast(Booking) as object).explain('executionStats');
+    expect(plan.executionStats.totalDocsExamined).toBeLessThan(5);
+  });
+});
+
 describe('a busy tutor', () => {
   it("sees today's lessons, however many are planned after them", async () => {
     const c = await coach();

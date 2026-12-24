@@ -3,21 +3,17 @@ import type { Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
-import { rateLimit } from 'express-rate-limit';
 import contact from './routes/contact.js';
 import auth from './routes/auth.js';
 import coach from './routes/coach.js';
 import { bookings, coaches } from './routes/booking.js';
 import { connectDB } from './lib/db.js';
 import { notFound, errorHandler } from './middleware/errors.js';
+import { perAddress } from './middleware/limits.js';
 
 export const app = express();
 
 const origins = (process.env.CORS_ORIGIN || 'http://localhost:4321').split(',').map((o) => o.trim());
-// shortcut: counts are kept in memory, so each running copy of the API counts on its own. Move them to a shared store if abuse shows up.
-const tooMany = { message: 'Too many tries. Wait 15 minutes, then try again.' };
-const perAddress = (limit: number, skip = (_req: Request) => false) =>
-  rateLimit({ windowMs: 15 * 60 * 1000, limit, skip, standardHeaders: true, legacyHeaders: false, message: tooMany });
 // The website's server asks for a coach's page on behalf of every visitor, so all of them would share one limit.
 const browse = perAddress(300, (req) => req.method === 'GET' && /^\/api\/coaches\/[^/?]+$/.test(req.originalUrl));
 const limiter = perAddress(30);

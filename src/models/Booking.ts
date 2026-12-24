@@ -19,6 +19,8 @@ const bookingSchema = new mongoose.Schema({
   // Cancelled after the client paid or said so, and the coach has not settled it yet.
   owed: { type: Boolean, default: false },
   client: { name: { type: String, required: true }, email: { type: String, default: '' }, phone: { type: String, default: '' } },
+  // The student's number in one spelling, when they booked with a whole one. Only for counting their open bookings.
+  number: { type: String, default: '' },
   reference: { type: String, default: '' },
   note: { type: String, default: '' }
 }, { timestamps: true });
@@ -29,6 +31,7 @@ bookingSchema.index({ coach: 1, start: -1 });
 // Both are asked on every booking. Without them the database reads all lessons the coach ever had.
 bookingSchema.index({ coach: 1, holdUntil: 1 }, { partialFilterExpression: { status: 'held' } });
 bookingSchema.index({ coach: 1, 'client.email': 1 }, { partialFilterExpression: { active: true } });
+bookingSchema.index({ coach: 1, number: 1 }, { partialFilterExpression: { active: true } });
 bookingSchema.index({ coach: 1, owed: 1 }, { partialFilterExpression: { owed: true } });
 
 export default mongoose.model('Booking', bookingSchema);
