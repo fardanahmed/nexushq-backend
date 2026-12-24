@@ -21,8 +21,8 @@ router.get('/', async (_req, res) => {
 });
 
 const subscription = z.object({
-  endpoint: z.string().refine((s) => pushAddress(s) !== null, 'this browser uses a notification service we do not know'),
-  keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(50) }).refine(keysWork, 'these keys do not work')
+  endpoint: z.string().refine((s) => pushAddress(s) !== null, 'This browser uses a notification service we do not know.'),
+  keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(50) }).refine(keysWork, 'The keys of this browser do not work.')
 });
 
 router.post('/', validate(z.object({ subscription })), async (req, res) => {

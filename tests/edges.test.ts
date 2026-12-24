@@ -31,6 +31,17 @@ const lesson = (coachId: string, start: number, extra: object = {}) => ({
   status: 'confirmed', client: { name: 'Hira', email: 'hira@example.com' }, ...extra
 });
 
+describe('what a refused form says', () => {
+  it('is a plain sentence where we wrote it, and names the field where the library did', async () => {
+    const c = await coach();
+    const says = async (change: object) => (await request(app).put('/api/coach/profile').set(c.auth).send({ ...c.settings, ...change }).expect(400)).body.message;
+    expect(await says({ meetingLink: 'zoom.us/j/1' })).toBe('The meeting link has to start with https://');
+    expect(await says({ slug: 'Ayesha Khan' })).toBe('Use small letters, numbers and dashes for the page address.');
+    expect(await says({ windows: [{ day: 1, start: '17:00', end: '09:00' }] })).toBe('Your hours have to end after they start.');
+    expect(await says({ holdHours: 'x', name: 5 })).toBe('name: Invalid input: expected string, received number. holdHours: Invalid input: expected number, received string.');
+  });
+});
+
 describe('a phone number as people write it', () => {
   // An Urdu and an Arabic keyboard, dots, a long dash, and a copy from the contacts of a phone with its invisible marks and no-break spaces.
   const ways: [string, string][] = [
@@ -47,7 +58,7 @@ describe('a phone number as people write it', () => {
     await by(3, ways[4]![0]).expect(429);
     const { items } = (await request(app).get('/api/coach/bookings').set(c.auth)).body;
     expect(items.map((b: { client: { phone: string } }) => b.client.phone).sort()).toEqual(ways.slice(0, 3).map(([, plain]) => plain).sort());
-    for (const phone of ['0300-CALLME1', '0300 1234567 x2', '\u0967\u0968']) expect((await by(5, phone).expect(400)).body.message).toMatch(/^phone: use numbers only/);
+    for (const phone of ['0300-CALLME1', '0300 1234567 x2', '\u0967\u0968']) expect((await by(5, phone).expect(400)).body.message).toMatch(/^Use numbers only\./);
   });
 
   it('is taken from the tutor too, for a lesson and for a monthly student', async () => {
@@ -79,9 +90,9 @@ describe('a student with only a WhatsApp number', () => {
     const c = await coach();
     const [start] = await slots(c);
     const says = async (contact: object) => (await by(c, start!, contact).expect(400)).body.message;
-    for (const none of [{}, { email: '', phone: '' }, { phone: '  ' }]) expect(await says(none)).toBe('Add a WhatsApp number or an email, so your tutor can reach you');
-    for (const phone of ['0300 123', '+', '(- )', '00 12345678', '1234567890123456']) expect(await says({ phone })).toBe('phone: use the whole number, 10 to 15 digits');
-    expect(await says({ email: 'sam@', phone: '0300 1234567' })).toBe('email: Invalid email address');
+    for (const none of [{}, { email: '', phone: '' }, { phone: '  ' }]) expect(await says(none)).toBe('Add a WhatsApp number or an email, so your tutor can reach you.');
+    for (const phone of ['0300 123', '+', '(- )', '00 12345678', '1234567890123456']) expect(await says({ phone })).toBe('Use the whole WhatsApp number, 10 to 15 digits.');
+    expect(await says({ email: 'sam@', phone: '0300 1234567' })).toBe('This is not a whole email address.');
     await by(c, start!, { email: 'sam@example.com', phone: '0300 123' }).expect(201);
   });
 

@@ -16,7 +16,7 @@ import { fillSample, sampleProfile } from '../lib/sample.js';
 const router = Router();
 
 // bcrypt reads only the first 72 bytes of a password. An Urdu letter takes two.
-const newPassword = z.string().min(8).refine((p) => Buffer.byteLength(p) <= 72, 'too long, use a shorter one');
+const newPassword = z.string().min(8).refine((p) => Buffer.byteLength(p) <= 72, 'This password is too long. Use a shorter one.');
 // Matches no password. Compared when nobody has the email, so that both answers take the same time.
 const NOBODY = `$2b$10$${'x'.repeat(53)}`;
 const login = z.object({ email: z.email(), password: z.string().min(1).max(72) });
