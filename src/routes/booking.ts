@@ -65,10 +65,10 @@ const request = z.object({
   type: z.string().max(40),
   start: z.iso.datetime(),
   name: z.string().trim().min(1).max(80),
-  email: z.union([z.literal(''), z.email().max(200).toLowerCase()], 'Invalid email address').default(''),
+  email: z.union([z.literal(''), z.email('This is not a whole email address.').max(200).toLowerCase()]).default(''),
   phone: phone.default('')
-}).refine((b) => b.email || b.phone, 'Add a WhatsApp number or an email, so your tutor can reach you')
-  .refine((b) => b.email || !b.phone || isWhole(plainNumber(b.phone)), { path: ['phone'], error: 'use the whole number, 10 to 15 digits' });
+}).refine((b) => b.email || b.phone, 'Add a WhatsApp number or an email, so your tutor can reach you.')
+  .refine((b) => b.email || !b.phone || isWhole(plainNumber(b.phone)), { path: ['phone'], error: 'Use the whole WhatsApp number, 10 to 15 digits.' });
 
 coaches.post('/:slug/bookings', validate(request), async (req, res) => {
   const coach: Coach = res.locals.coach;

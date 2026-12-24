@@ -18,7 +18,7 @@ router.use('/monthly', monthly);
 router.use('/push', push);
 router.param('id', readableId);
 
-const time = z.string().regex(/^([01]\d|2[0-3]):(00|15|30|45)$/, 'use a quarter hour, like 09:15');
+const time = z.string().regex(/^([01]\d|2[0-3]):(00|15|30|45)$/, 'Use a quarter hour, like 09:15.');
 const zone = z.string().refine((tz) => {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
@@ -26,17 +26,17 @@ const zone = z.string().refine((tz) => {
   } catch {
     return false;
   }
-}, 'unknown time zone');
+}, 'We do not know this time zone.');
 
 const profile = z.object({
   name: z.string().trim().min(1).max(80),
   // Sign-up once gave out addresses that ended in a dash.
-  slug: z.string().transform((s) => s.replace(/-+$/, '')).pipe(z.string().min(3).max(40).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'use small letters, numbers and dashes')),
+  slug: z.string().transform((s) => s.replace(/-+$/, '')).pipe(z.string().min(3).max(40).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use small letters, numbers and dashes for the page address.')),
   headline: z.string().trim().max(160),
   timeZone: zone,
   currency,
   payInstructions: z.string().trim().max(1000),
-  meetingLink: z.union([z.literal(''), z.url({ protocol: /^https$/ }).max(500)]),
+  meetingLink: z.union([z.literal(''), z.url({ protocol: /^https$/, error: 'The meeting link has to start with https://' }).max(500)]),
   holdHours: z.number().int().min(1).max(72),
   sessionTypes: z.array(z.object({
     _id: z.string().regex(/^[0-9a-f]{24}$/).optional(),
@@ -45,7 +45,7 @@ const profile = z.object({
     price: z.number().int().min(0).max(10_000_000)
   })).max(10),
   windows: z.array(z.object({ day: z.number().int().min(0).max(6), start: time, end: time })
-    .refine((w) => toMinutes(w.start) < toMinutes(w.end), 'must end after it starts')).max(21),
+    .refine((w) => toMinutes(w.start) < toMinutes(w.end), 'Your hours have to end after they start.')).max(21),
   daysOff: z.array(z.iso.date()).max(200).optional()
 });
 
@@ -94,8 +94,8 @@ router.get('/bookings', async (_req, res) => {
   res.json({ items: [...items.values()].sort((a, b) => b.start.getTime() - a.start.getTime()) });
 });
 
-const quarter = z.iso.datetime().refine((s) => Date.parse(s) % (STEP_MIN * 60_000) === 0, 'use a quarter hour, like 09:15')
-  .refine((s) => Math.abs(Date.parse(s) - Date.now()) < 2 * 366 * 24 * 3_600_000, 'pick a date less than two years away');
+const quarter = z.iso.datetime().refine((s) => Date.parse(s) % (STEP_MIN * 60_000) === 0, 'Use a quarter hour, like 09:15.')
+  .refine((s) => Math.abs(Date.parse(s) - Date.now()) < 2 * 366 * 24 * 3_600_000, 'Pick a date less than two years away.');
 const TAKEN = 'You already have a lesson at that time. Pick another one.';
 
 // A lesson the coach writes in: it may be outside opening hours, but never on top of another lesson.
@@ -104,7 +104,7 @@ router.post('/bookings', validate(z.object({
   start: quarter,
   weeks: z.number().int().min(1).max(12).default(1),
   // Days after the first one, for a student who comes several times a week. Each of them is repeated.
-  days: z.array(z.number().int().min(0).max(6)).min(1).refine((d) => new Set(d).size === d.length, 'name each day once').default([0]),
+  days: z.array(z.number().int().min(0).max(6)).min(1).refine((d) => new Set(d).size === d.length, 'Name each day once.').default([0]),
   // Whose clock the days are counted on, for a student abroad. The coach's own when left out.
   zone: zone.optional(),
   paid: z.boolean(),
@@ -178,7 +178,7 @@ router.patch('/bookings/:id', validate(z.union([
         $set: { start: new Date(at), ticks: ticks(at, old.minutes), holdUntil: { $cond: ['$holdUntil', { $min: ['$holdUntil', new Date(at)] }, null] } }
       }], { updatePipeline: true, returnDocument: 'after' });
       if (moved) res.json({ status: moved.status, note: moved.note });
-      else res.status(409).json({ message: 'This booking has changed. Reload the page to see it.' });
+      else res.status(409).json({ message: 'This booking has changed in the meantime.' });
     } catch (err) {
       if (!isDuplicate(err)) throw err;
       res.status(409).json({ message: TAKEN });
@@ -196,7 +196,7 @@ router.patch('/bookings/:id', validate(z.union([
           ? await Booking.findOneAndUpdate({ ...mine, owed: true }, { owed: false }, { returnDocument: 'after' })
           : await cancelBooking(mine);
   if (!booking) {
-    res.status(409).json({ message: 'This booking has changed. Reload the page to see it.' });
+    res.status(409).json({ message: 'This booking has changed in the meantime.' });
     return;
   }
   res.json({ status: booking.status, note: booking.note });

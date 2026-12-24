@@ -8,7 +8,7 @@ import { currency, phone, readableId, validate } from '../middleware/validate.js
 const router = Router();
 router.param('id', readableId);
 
-const month = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, 'use a month, like 2027-01');
+const month = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, 'Use a month, like 2027-01.');
 const student = z.object({
   name: z.string().trim().min(1).max(80),
   phone: phone.default(''),
@@ -16,7 +16,7 @@ const student = z.object({
   // Every month has a 28th.
   dueDay: z.number().int().min(1).max(28)
 });
-const GONE = 'This student is no longer on your list. Reload the page to see the change.';
+const GONE = 'This student is no longer on your list.';
 const LIMIT = 200;
 // Students who stopped stay on the list for their payments.
 const LISTED = 1000;
