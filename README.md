@@ -40,7 +40,7 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | POST | `/api/bookings/:token/cancel` | Cancels it |
 | POST | `/api/contact` | `{ name, email, subject, message }` |
 
-`/api/auth/me`, `/api/auth/password`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, public booking calls 300. CORS only allows the origins in `CORS_ORIGIN`.
+`/api/auth/me`, `/api/auth/password`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, public booking calls 300, a signed-in coach 600. CORS only allows the origins in `CORS_ORIGIN`.
 
 **Not built:** email, password reset, calendar sync.
 

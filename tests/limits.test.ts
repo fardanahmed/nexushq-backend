@@ -19,3 +19,9 @@ it('says what to do when there were too many tries', async () => {
   expect(res.status).toBe(429);
   expect(res.body.message).toMatch(/Wait 15 minutes/);
 });
+
+it('limits a signed-in account, so one cannot fill the database', async () => {
+  let last = 0;
+  for (let i = 0; i < 601; i++) last = (await request(app).get('/api/coach/profile').set('X-Forwarded-For', '203.0.113.78')).status;
+  expect(last).toBe(429);
+});

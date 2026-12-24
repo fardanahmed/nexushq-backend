@@ -21,6 +21,8 @@ const browse = rateLimit({
   skip: (req) => req.method === 'GET' && /^\/api\/coaches\/[^/?]+$/.test(req.originalUrl)
 });
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false, message: tooMany });
+// An open app asks a few times a minute. This stops one account from filling the database.
+const signedIn = rateLimit({ windowMs: 15 * 60 * 1000, limit: 600, standardHeaders: true, legacyHeaders: false, message: tooMany });
 
 // One proxy in front in production, so the rate limit sees the visitor's address and not the proxy's.
 app.set('trust proxy', 1);
@@ -44,7 +46,7 @@ app.use('/api', async (_req, _res, next) => {
 
 // The site calls this when a form opens, so the database is awake by the time someone presses the button.
 app.get('/api/ready', (_req, res) => { res.sendStatus(204); });
-app.use('/api/coach', coach);
+app.use('/api/coach', signedIn, coach);
 app.use('/api/coaches', browse, coaches);
 app.use('/api/bookings', browse, bookings);
 app.use('/api/contact', limiter, contact);
