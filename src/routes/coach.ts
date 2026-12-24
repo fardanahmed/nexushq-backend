@@ -7,7 +7,7 @@ import monthly from './monthly.js';
 import { currency, readableId, validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { localDate, STEP_MIN, ticks, toMinutes, weeksLater } from '../lib/slots.js';
-import { addBooking, cancelBooking, expireHolds, isDuplicate } from '../lib/bookings.js';
+import { addBooking, cancelBooking, expireHolds, isDuplicate, reopenBooking } from '../lib/bookings.js';
 
 const router = Router();
 router.use(authenticate);
@@ -146,7 +146,7 @@ router.get('/visits', async (_req, res) => {
 });
 
 router.patch('/bookings/:id', validate(z.union([
-  z.object({ action: z.enum(['confirm', 'cancel', 'settled']) }).strict(),
+  z.object({ action: z.enum(['confirm', 'reopen', 'cancel', 'settled']) }).strict(),
   z.object({ start: quarter }).strict(),
   z.object({ note: z.string().max(5000) }).strict()
 ])), async (req, res) => {
@@ -156,9 +156,9 @@ router.patch('/bookings/:id', validate(z.union([
     const old = await Booking.findOne({ ...mine, active: true });
     const at = Date.parse(req.body.start);
     try {
-      const moved = old && await Booking.findOneAndUpdate({ ...mine, active: true }, {
-        start: new Date(at), ticks: ticks(at, old.minutes), ...(old.holdUntil && old.holdUntil.getTime() > at && { holdUntil: new Date(at) })
-      }, { returnDocument: 'after' });
+      const moved = old && await Booking.findOneAndUpdate({ ...mine, active: true }, [{
+        $set: { start: new Date(at), ticks: ticks(at, old.minutes), holdUntil: { $cond: ['$holdUntil', { $min: ['$holdUntil', new Date(at)] }, null] } }
+      }], { updatePipeline: true, returnDocument: 'after' });
       if (moved) res.json({ status: moved.status, note: moved.note });
       else res.status(409).json({ message: 'This booking has changed. Reload the page to see it.' });
     } catch (err) {
@@ -170,10 +170,13 @@ router.patch('/bookings/:id', validate(z.union([
   const booking = 'note' in req.body
     ? await Booking.findOneAndUpdate(mine, { note: req.body.note }, { returnDocument: 'after' })
     : req.body.action === 'confirm'
-      ? await Booking.findOneAndUpdate({ ...mine, status: { $in: ['held', 'sent'] } }, { status: 'confirmed', holdUntil: null }, { returnDocument: 'after' })
-      : req.body.action === 'settled'
-        ? await Booking.findOneAndUpdate({ ...mine, owed: true }, { owed: false }, { returnDocument: 'after' })
-        : await cancelBooking(mine);
+      // holdUntil stays: it tells reopen whether this lesson could run out.
+      ? await Booking.findOneAndUpdate({ ...mine, status: { $in: ['held', 'sent'] } }, { status: 'confirmed' }, { returnDocument: 'after' })
+      : req.body.action === 'reopen'
+        ? await reopenBooking(mine, (await User.findById(res.locals.userId).select('holdHours'))?.holdHours ?? 24)
+        : req.body.action === 'settled'
+          ? await Booking.findOneAndUpdate({ ...mine, owed: true }, { owed: false }, { returnDocument: 'after' })
+          : await cancelBooking(mine);
   if (!booking) {
     res.status(409).json({ message: 'This booking has changed. Reload the page to see it.' });
     return;
