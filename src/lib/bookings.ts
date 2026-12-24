@@ -16,6 +16,11 @@ export async function addBooking(coach: Coach, type: Coach['sessionTypes'][numbe
   return null;
 }
 
+// One update looks at the old status and cancels, so a payment confirmed at the same moment is not forgotten.
+export const cancelBooking = (which: object) => Booking.findOneAndUpdate({ ...which, active: true }, [{
+  $set: { owed: { $and: [{ $gt: ['$price', 0] }, { $in: ['$status', ['sent', 'confirmed']] }] }, status: 'cancelled', active: false, holdUntil: null }
+}], { updatePipeline: true, returnDocument: 'after' });
+
 // Unpaid holds run out by themselves: checked whenever a coach's bookings are read, so no timer is needed.
 export const expireHolds = (coach: unknown) =>
   Booking.updateMany({ coach: coach as string, status: 'held', holdUntil: { $lte: new Date() } }, { status: 'expired', active: false });

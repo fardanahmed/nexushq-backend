@@ -27,6 +27,11 @@ app.set('trust proxy', 1);
 
 app.use(helmet());
 app.use(cors({ origin: origins }));
+// The answers are personal. A browser may keep one, but asks each time whether it is still right.
+app.use('/api', (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-cache');
+  next();
+});
 app.use(express.json({ limit: '50kb' }));
 
 app.get('/api/health', (_req: Request, res: Response): void => {

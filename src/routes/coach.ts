@@ -7,7 +7,7 @@ import monthly from './monthly.js';
 import { readableId, validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { localDate, STEP_MIN, ticks, toMinutes, weeksLater } from '../lib/slots.js';
-import { addBooking, expireHolds, isDuplicate } from '../lib/bookings.js';
+import { addBooking, cancelBooking, expireHolds, isDuplicate } from '../lib/bookings.js';
 
 const router = Router();
 router.use(authenticate);
@@ -80,11 +80,13 @@ router.put('/profile', validate(profile), async (req, res) => {
 router.get('/bookings', async (_req, res) => {
   await expireHolds(res.locals.userId);
   // shortcut: the 1500 bookings nearest to now on each side (three months of 16 a day), add paging when a coach has more
-  const near = (start: object, order: 1 | -1) => Booking.find({ coach: res.locals.userId, start }).sort({ start: order }).limit(1500)
-    .select('title minutes price currency start status holdUntil client reference note token monthly createdAt').lean();
+  const near = (which: object, order: 1 | -1) => Booking.find({ coach: res.locals.userId, ...which }).sort({ start: order }).limit(1500)
+    .select('title minutes price currency start status holdUntil owed client reference note token monthly createdAt').lean();
   const now = new Date();
-  const [ahead, past] = await Promise.all([near({ $gte: now }, 1), near({ $lt: now }, -1)]);
-  res.json({ items: [...ahead.reverse(), ...past] });
+  // Money to give back is on the list however long ago the lesson was.
+  const found = await Promise.all([near({ start: { $gte: now } }, 1), near({ start: { $lt: now } }, -1), near({ owed: true }, -1)]);
+  const items = new Map(found.flat().map((b) => [String(b._id), { ...b, owed: !!b.owed }]));
+  res.json({ items: [...items.values()].sort((a, b) => b.start.getTime() - a.start.getTime()) });
 });
 
 const quarter = z.iso.datetime().refine((s) => Date.parse(s) % (STEP_MIN * 60_000) === 0, 'use a quarter hour, like 09:15')
@@ -141,7 +143,7 @@ router.get('/visits', async (_req, res) => {
 });
 
 router.patch('/bookings/:id', validate(z.union([
-  z.object({ action: z.enum(['confirm', 'cancel']) }).strict(),
+  z.object({ action: z.enum(['confirm', 'cancel', 'settled']) }).strict(),
   z.object({ start: quarter }).strict(),
   z.object({ note: z.string().max(5000) }).strict()
 ])), async (req, res) => {
@@ -166,7 +168,9 @@ router.patch('/bookings/:id', validate(z.union([
     ? await Booking.findOneAndUpdate(mine, { note: req.body.note }, { returnDocument: 'after' })
     : req.body.action === 'confirm'
       ? await Booking.findOneAndUpdate({ ...mine, status: { $in: ['held', 'sent'] } }, { status: 'confirmed', holdUntil: null }, { returnDocument: 'after' })
-      : await Booking.findOneAndUpdate({ ...mine, active: true }, { status: 'cancelled', active: false, holdUntil: null }, { returnDocument: 'after' });
+      : req.body.action === 'settled'
+        ? await Booking.findOneAndUpdate({ ...mine, owed: true }, { owed: false }, { returnDocument: 'after' })
+        : await cancelBooking(mine);
   if (!booking) {
     res.status(409).json({ message: 'This booking has changed. Reload the page to see it.' });
     return;

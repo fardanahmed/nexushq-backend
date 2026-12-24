@@ -36,9 +36,11 @@ describe('a busy tutor', () => {
     const c = await coach();
     const now = Math.floor(Date.now() / HOUR) * HOUR;
     await Booking.insertMany(Array.from({ length: 1700 }, (_, i) => lesson(c.id, now + (i - 100) * HOUR)));
+    // Far away, but there is money to give back.
+    await Booking.updateOne({ start: new Date(now + 1599 * HOUR) }, { status: 'cancelled', active: false, owed: true });
     const { items } = (await request(app).get('/api/coach/bookings').set(c.auth)).body as { items: { start: string }[] };
     const starts = items.map((b) => Date.parse(b.start));
-    for (const h of [-1, 0, 1]) expect(starts).toContain(now + h * HOUR);
+    for (const h of [-1, 0, 1, 1599]) expect(starts).toContain(now + h * HOUR);
     expect(starts).toEqual([...starts].sort((a, b) => b - a));
   });
 
