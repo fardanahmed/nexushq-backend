@@ -4,6 +4,7 @@ import { z } from 'zod';
 import User, { type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
+import monthly from './monthly.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { localDate, STEP_MIN, ticks, toMinutes, weeksLater } from '../lib/slots.js';
@@ -11,6 +12,7 @@ import { expireHolds, isDuplicate } from '../lib/bookings.js';
 
 const router = Router();
 router.use(authenticate);
+router.use('/monthly', monthly);
 
 const time = z.string().regex(/^([01]\d|2[0-3]):(00|15|30|45)$/, 'use a quarter hour, like 09:15');
 const zone = z.string().refine((tz) => {
@@ -78,7 +80,7 @@ router.get('/bookings', async (_req, res) => {
   await expireHolds(res.locals.userId);
   // shortcut: the newest 500 bookings, add paging when a coach has more
   const items = await Booking.find({ coach: res.locals.userId }).sort({ start: -1 }).limit(500)
-    .select('title minutes price currency start status holdUntil client reference note token createdAt');
+    .select('title minutes price currency start status holdUntil client reference note token monthly createdAt');
   res.json({ items });
 });
 
@@ -91,6 +93,8 @@ router.post('/bookings', validate(z.object({
   start: quarter,
   weeks: z.number().int().min(1).max(12).default(1),
   paid: z.boolean(),
+  // Covered by the student's monthly fee, so the lesson itself costs nothing.
+  monthly: z.boolean().default(false),
   name: z.string().trim().min(1).max(80),
   email: z.union([z.literal(''), z.email().max(200).toLowerCase()]).default(''),
   phone: z.string().trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only').default('')
@@ -102,7 +106,8 @@ router.post('/bookings', validate(z.object({
     return;
   }
   await expireHolds(coach._id);
-  const { start, weeks, paid, name, email, phone } = req.body;
+  const { start, weeks, paid, monthly: covered, name, email, phone } = req.body;
+  const price = covered ? 0 : type.price;
   const taken: string[] = [];
   let made = 0;
   for (let week = 0; week < weeks; week++) {
@@ -110,8 +115,8 @@ router.post('/bookings', validate(z.object({
     if (at === null) continue;
     try {
       await Booking.create({
-        coach: coach._id, token: randomBytes(18).toString('base64url'), title: type.title, minutes: type.minutes, price: type.price,
-        currency: coach.currency, start: new Date(at), ticks: ticks(at, type.minutes), status: paid || !type.price ? 'confirmed' : 'held',
+        coach: coach._id, token: randomBytes(18).toString('base64url'), title: type.title, minutes: type.minutes, price, monthly: covered,
+        currency: coach.currency, start: new Date(at), ticks: ticks(at, type.minutes), status: paid || !price ? 'confirmed' : 'held',
         client: { name, email, phone }
       });
       made++;

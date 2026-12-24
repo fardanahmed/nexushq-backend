@@ -3,12 +3,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { app } from '../src/app.js';
 import Booking from '../src/models/Booking.js';
 import User from '../src/models/User.js';
+import MonthlyStudent from '../src/models/MonthlyStudent.js';
 import Visit from '../src/models/Visit.js';
 import { localDate, weeksLater } from '../src/lib/slots.js';
 
 vi.mock('express-rate-limit', () => ({ rateLimit: () => (_req: unknown, _res: unknown, next: () => void) => next() }));
 
 const everyDay = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, start: '00:00', end: '23:45' }));
+const bilal = { name: 'Bilal Ahmed', phone: '0300 0000000', fee: 12000, dueDay: 5, since: '2026-11' };
 const login = { email: 'c@example.com', password: 'secret123' };
 
 async function coach(extra: object = {}) {
@@ -82,6 +84,67 @@ describe('days off and visits', () => {
   });
 });
 
+describe('students who pay by the month', () => {
+  const add = async (auth: object) => (await request(app).post('/api/coach/monthly').set(auth).send(bilal).expect(201)).body;
+  const patch = (auth: object, id: string, body: object) => request(app).patch(`/api/coach/monthly/${id}`).set(auth).send(body);
+
+  it('marks a month once, also when the button is pressed on two phones, and can undo it', async () => {
+    const { auth } = await coach();
+    const s = await add(auth);
+    await Promise.all(Array.from({ length: 5 }, () => patch(auth, s._id, { month: '2026-12', paid: true }).expect(200)));
+    const read = async () => (await request(app).get('/api/coach/monthly').set(auth)).body.items[0].paid;
+    expect(await read()).toEqual([{ month: '2026-12', amount: 12000 }]);
+    await patch(auth, s._id, { month: '2026-12', paid: false }).expect(200);
+    expect(await read()).toEqual([]);
+  });
+
+  it('keeps what was paid when the fee goes up', async () => {
+    const { auth } = await coach();
+    const s = await add(auth);
+    await patch(auth, s._id, { month: '2026-11', paid: true });
+    await patch(auth, s._id, { name: 'Bilal', phone: '', fee: 15000, dueDay: 10 }).expect(200);
+    const { body } = await patch(auth, s._id, { month: '2026-12', paid: true });
+    expect(body.paid).toEqual([{ month: '2026-11', amount: 12000 }, { month: '2026-12', amount: 15000 }]);
+  });
+
+  it('refuses bad input and months before the start', async () => {
+    const { auth } = await coach();
+    const s = await add(auth);
+    await patch(auth, s._id, { month: '2026-10', paid: true }).expect(400);
+    await patch(auth, s._id, { month: '2026-13', paid: true }).expect(400);
+    await patch(auth, s._id, { month: '2026-12', paid: true, fee: 1 }).expect(400);
+    await request(app).post('/api/coach/monthly').set(auth).send({ ...bilal, dueDay: 31 }).expect(400);
+    await request(app).post('/api/coach/monthly').set(auth).send({ ...bilal, fee: 0 }).expect(400);
+  });
+
+  it("never shows or changes another coach's student", async () => {
+    const { auth } = await coach();
+    const s = await add(auth);
+    const { body } = await request(app).post('/api/auth/register').send({ name: 'Omar', email: 'o@example.com', password: 'secret123' });
+    const other = { Authorization: `Bearer ${body.token}` };
+    expect((await request(app).get('/api/coach/monthly').set(other)).body.items).toEqual([]);
+    await patch(other, s._id, { month: '2026-12', paid: true }).expect(409);
+    await patch(other, s._id, { ended: true }).expect(409);
+    await request(app).get('/api/coach/monthly').expect(401);
+  });
+
+  it('stops a student and keeps the payments', async () => {
+    const { auth } = await coach();
+    const s = await add(auth);
+    await patch(auth, s._id, { month: '2026-12', paid: true });
+    expect((await patch(auth, s._id, { ended: true }).expect(200)).body).toMatchObject({ ended: true, paid: [{ month: '2026-12', amount: 12000 }] });
+    await patch(auth, s._id, { month: '2026-12', paid: false }).expect(409);
+  });
+
+  it('adds lessons that the fee covers, with no price of their own', async () => {
+    const c = await coach();
+    await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start: (await slots(c))[0], paid: false, monthly: true, name: 'Bilal' }).expect(201);
+    const [lesson] = await items(c.auth);
+    expect(lesson).toMatchObject({ status: 'confirmed', price: 0, monthly: true });
+    expect((await request(app).get(`/api/bookings/${lesson.token}`)).body).toMatchObject({ price: 0, monthly: true });
+  });
+});
+
 describe('the account', () => {
   it('changes the password, and signs older sessions out', async () => {
     const c = await coach();
@@ -98,10 +161,11 @@ describe('the account', () => {
     const c = await coach();
     await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start: (await slots(c))[0], paid: true, name: 'Hira' }).expect(201);
     await request(app).post(`/api/coaches/${c.slug}/visits`);
+    await request(app).post('/api/coach/monthly').set(c.auth).send(bilal).expect(201);
     await request(app).delete('/api/auth/account').set(c.auth).send({ current: 'wrong-one' }).expect(403);
     expect(await User.countDocuments()).toBe(1);
     await request(app).delete('/api/auth/account').set(c.auth).send({ current: login.password }).expect(204);
-    expect([await User.countDocuments(), await Booking.countDocuments(), await Visit.countDocuments()]).toEqual([0, 0, 0]);
+    expect([await User.countDocuments(), await Booking.countDocuments(), await Visit.countDocuments(), await MonthlyStudent.countDocuments()]).toEqual([0, 0, 0, 0]);
     await request(app).get('/api/coach/profile').set(c.auth).expect(401);
   });
 });

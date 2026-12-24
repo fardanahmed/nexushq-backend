@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import User from '../src/models/User.js';
 import Booking from '../src/models/Booking.js';
+import MonthlyStudent from '../src/models/MonthlyStudent.js';
 import Visit from '../src/models/Visit.js';
 import { localDate, ticks } from '../src/lib/slots.js';
 
@@ -32,6 +33,14 @@ await Booking.create(lessons.map(([name, status, days, hour]) => ({
   coach: tutor._id, token: `demo-${name.replace(/\W/g, '')}-${days}`, title: 'Maths lesson', minutes: 60, price: 2500, currency: 'PKR', start: new Date(at(days, hour)),
   ticks: ticks(at(days, hour), 60), status, holdUntil: status === 'held' ? new Date(at(days, hour)) : null, reference: status === 'sent' ? '4471 9203' : '',
   client: { name, email: `${name.split(' ')[0]!.toLowerCase()}@example.com`, phone: '' }
+})));
+const monthsAgo = (n: number) => {
+  const [y, m] = localDate('Asia/Karachi', Date.now()).split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 1 - n)).toISOString().slice(0, 7);
+};
+const fees: [string, number, number[]][] = [['Bilal Ahmed', 12000, [2, 1]], ['Sana Tariq', 15000, [2, 1, 0]], ['Usman Raza', 10000, [2]]];
+await MonthlyStudent.create(fees.map(([name, fee, paid]) => ({
+  coach: tutor._id, name, phone: '0300 0000000', fee, currency: 'PKR', dueDay: 1, since: monthsAgo(2), paid: paid.map((n) => ({ month: monthsAgo(n), amount: fee }))
 })));
 await Visit.create(Array.from({ length: 30 }, (_, i) => ({ coach: tutor._id, day: localDate('Asia/Karachi', Date.now() - i * DAY), count: [6, 4, 9, 3, 7, 12, 5, 2][i % 8]! + (i < 10 ? 3 : 0) })));
 const port = Number(process.env.PORT) || 5000;

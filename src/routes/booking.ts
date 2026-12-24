@@ -113,7 +113,7 @@ bookings.get('/:token', (_req, res) => {
   const b = res.locals.booking;
   const waiting = b.status === 'held' || b.status === 'sent';
   res.json({
-    title: b.title, minutes: b.minutes, price: b.price, currency: b.currency, start: b.start, status: b.status, holdUntil: b.holdUntil,
+    title: b.title, minutes: b.minutes, price: b.price, monthly: b.monthly, currency: b.currency, start: b.start, status: b.status, holdUntil: b.holdUntil,
     reference: b.reference, client: { name: b.client.name }, coach: { name: b.coach.name, slug: b.coach.slug, timeZone: b.coach.timeZone },
     payInstructions: waiting ? b.coach.payInstructions : '', meetingLink: b.status === 'confirmed' ? b.coach.meetingLink : ''
   });
