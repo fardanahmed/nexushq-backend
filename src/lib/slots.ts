@@ -33,13 +33,20 @@ export const localDate = (timeZone: string, at: number): string => new Date(wall
 export const ticks = (start: number, minutes: number): number[] =>
   Array.from({ length: minutes / STEP_MIN }, (_, i) => start / (STEP_MIN * MIN) + i);
 
+// The same wall-clock time some weeks later, also when the clocks change in between.
+export function weeksLater(timeZone: string, at: number, weeks: number): number | null {
+  const wall = wallClock(timeZone, at) + weeks * 7 * 24 * 60 * MIN;
+  return toUtc(timeZone, new Date(wall).toISOString().slice(0, 10), (wall / MIN) % (24 * 60));
+}
+
 export function openSlots(o: {
-  windows: OpenWindow[]; timeZone: string; minutes: number; from: string; days: number; earliest: number; taken: Set<number>;
+  windows: OpenWindow[]; daysOff?: string[]; timeZone: string; minutes: number; from: string; days: number; earliest: number; taken: Set<number>;
 }): number[] {
   const found = new Set<number>();
   for (let d = 0; d < o.days; d++) {
     const day = new Date(Date.parse(`${o.from}T00:00:00Z`) + d * 24 * 60 * MIN);
     const date = day.toISOString().slice(0, 10);
+    if (o.daysOff?.includes(date)) continue;
     for (const w of o.windows.filter((x) => x.day === day.getUTCDay())) {
       for (let m = toMinutes(w.start); m + o.minutes <= toMinutes(w.end); m += o.minutes) {
         const at = toUtc(o.timeZone, date, m);

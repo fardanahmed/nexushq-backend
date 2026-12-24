@@ -1,10 +1,12 @@
+import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import User, { type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
+import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
-import { STEP_MIN, toMinutes } from '../lib/slots.js';
+import { localDate, STEP_MIN, ticks, toMinutes, weeksLater } from '../lib/slots.js';
 import { expireHolds, isDuplicate } from '../lib/bookings.js';
 
 const router = Router();
@@ -36,13 +38,14 @@ const profile = z.object({
     price: z.number().int().min(0).max(10_000_000)
   })).max(10),
   windows: z.array(z.object({ day: z.number().int().min(0).max(6), start: time, end: time })
-    .refine((w) => toMinutes(w.start) < toMinutes(w.end), 'must end after it starts')).max(21)
+    .refine((w) => toMinutes(w.start) < toMinutes(w.end), 'must end after it starts')).max(21),
+  daysOff: z.array(z.iso.date()).max(200).default([])
 });
 
 const view = (c: Coach) => ({
   name: c.name, email: c.email, slug: c.slug, headline: c.headline, timeZone: c.timeZone, currency: c.currency,
   payInstructions: c.payInstructions, meetingLink: c.meetingLink, holdHours: c.holdHours,
-  sessionTypes: c.sessionTypes, windows: c.windows
+  sessionTypes: c.sessionTypes, windows: c.windows, daysOff: c.daysOff
 });
 
 router.get('/profile', async (_req, res) => {
@@ -75,16 +78,80 @@ router.get('/bookings', async (_req, res) => {
   await expireHolds(res.locals.userId);
   // shortcut: the newest 500 bookings, add paging when a coach has more
   const items = await Booking.find({ coach: res.locals.userId }).sort({ start: -1 }).limit(500)
-    .select('title minutes price currency start status holdUntil client reference note token');
+    .select('title minutes price currency start status holdUntil client reference note token createdAt');
   res.json({ items });
+});
+
+const quarter = z.iso.datetime().refine((s) => Date.parse(s) % (STEP_MIN * 60_000) === 0, 'use a quarter hour, like 09:15');
+const TAKEN = 'You already have a lesson at that time. Pick another one.';
+
+// A lesson the coach writes in: it may be outside opening hours, but never on top of another lesson.
+router.post('/bookings', validate(z.object({
+  type: z.string().max(40),
+  start: quarter,
+  weeks: z.number().int().min(1).max(12).default(1),
+  paid: z.boolean(),
+  name: z.string().trim().min(1).max(80),
+  email: z.union([z.literal(''), z.email().max(200).toLowerCase()]).default(''),
+  phone: z.string().trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only').default('')
+})), async (req, res) => {
+  const coach = await User.findById(res.locals.userId);
+  const type = coach?.sessionTypes.id(req.body.type);
+  if (!coach || !type) {
+    res.status(404).json({ message: 'This session is no longer offered' });
+    return;
+  }
+  await expireHolds(coach._id);
+  const { start, weeks, paid, name, email, phone } = req.body;
+  const taken: string[] = [];
+  let made = 0;
+  for (let week = 0; week < weeks; week++) {
+    const at = weeksLater(coach.timeZone, Date.parse(start), week);
+    if (at === null) continue;
+    try {
+      await Booking.create({
+        coach: coach._id, token: randomBytes(18).toString('base64url'), title: type.title, minutes: type.minutes, price: type.price,
+        currency: coach.currency, start: new Date(at), ticks: ticks(at, type.minutes), status: paid || !type.price ? 'confirmed' : 'held',
+        client: { name, email, phone }
+      });
+      made++;
+    } catch (err) {
+      if (!isDuplicate(err)) throw err;
+      taken.push(new Date(at).toISOString());
+    }
+  }
+  if (!made) {
+    res.status(409).json({ message: TAKEN });
+    return;
+  }
+  res.status(201).json({ made, taken });
+});
+
+router.get('/visits', async (_req, res) => {
+  const since = localDate('UTC', Date.now() - 31 * 24 * 3_600_000);
+  res.json({ days: await Visit.find({ coach: res.locals.userId, day: { $gte: since } }).sort({ day: 1 }).select('-_id day count') });
 });
 
 router.patch('/bookings/:id', validate(z.union([
   z.object({ action: z.enum(['confirm', 'cancel']) }).strict(),
+  z.object({ start: quarter }).strict(),
   z.object({ note: z.string().max(5000) }).strict()
 ])), async (req, res) => {
   const mine = { _id: req.params.id, coach: res.locals.userId };
   await expireHolds(res.locals.userId);
+  if ('start' in req.body) {
+    const old = await Booking.findOne({ ...mine, active: true });
+    const at = Date.parse(req.body.start);
+    try {
+      const moved = old && await Booking.findOneAndUpdate({ ...mine, active: true }, { start: new Date(at), ticks: ticks(at, old.minutes) }, { returnDocument: 'after' });
+      if (moved) res.json({ status: moved.status, note: moved.note });
+      else res.status(409).json({ message: 'This booking has changed. Reload the page to see it.' });
+    } catch (err) {
+      if (!isDuplicate(err)) throw err;
+      res.status(409).json({ message: TAKEN });
+    }
+    return;
+  }
   const booking = 'note' in req.body
     ? await Booking.findOneAndUpdate(mine, { note: req.body.note }, { returnDocument: 'after' })
     : req.body.action === 'confirm'

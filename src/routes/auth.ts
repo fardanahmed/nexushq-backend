@@ -4,6 +4,8 @@ import { z } from 'zod';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
+import Booking from '../models/Booking.js';
+import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { isDuplicate } from '../lib/bookings.js';
@@ -53,6 +55,32 @@ router.get('/me', authenticate, async (_req, res) => {
     return;
   }
   res.json({ id: user.id, email: user.email });
+});
+
+const WRONG = 'That is not your current password';
+
+router.put('/password', authenticate, validate(z.object({ current: z.string().max(72), next: z.string().min(8).max(72) })), async (req, res) => {
+  const user = await User.findById(res.locals.userId);
+  if (!user || !(await bcrypt.compare(req.body.current, user.password))) {
+    res.status(403).json({ message: WRONG });
+    return;
+  }
+  user.set({ password: req.body.next, passwordAt: new Date() });
+  await user.save();
+  res.json({ token: sign(user.id) });
+});
+
+router.delete('/account', authenticate, validate(z.object({ current: z.string().max(72) })), async (req, res) => {
+  const user = await User.findById(res.locals.userId);
+  if (!user || !(await bcrypt.compare(req.body.current, user.password))) {
+    res.status(403).json({ message: WRONG });
+    return;
+  }
+  // The account goes last, so a failure half way can be tried again.
+  await Booking.deleteMany({ coach: user._id });
+  await Visit.deleteMany({ coach: user._id });
+  await user.deleteOne();
+  res.sendStatus(204);
 });
 
 export default router;

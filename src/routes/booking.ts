@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import User, { type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
+import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
 import { expireHolds, isDuplicate } from '../lib/bookings.js';
 import { localDate, openSlots, ticks } from '../lib/slots.js';
@@ -31,12 +32,18 @@ coaches.get('/:slug', (_req, res) => {
   res.json({ name: c.name, slug: c.slug, headline: c.headline, timeZone: c.timeZone, currency: c.currency, holdHours: c.holdHours, sessionTypes: c.sessionTypes });
 });
 
+coaches.post('/:slug/visits', async (_req, res) => {
+  const coach: Coach = res.locals.coach;
+  await Visit.updateOne({ coach: coach._id, day: localDate(coach.timeZone, Date.now()) }, { $inc: { count: 1 } }, { upsert: true });
+  res.sendStatus(204);
+});
+
 async function free(coach: Coach, minutes: number): Promise<number[]> {
   await expireHolds(coach._id);
   const now = Date.now();
   const live = await Booking.find({ coach: coach._id, active: true, start: { $gte: new Date(now - 24 * HOUR) } }).select('ticks');
   return openSlots({
-    windows: coach.windows, timeZone: coach.timeZone, minutes, from: localDate(coach.timeZone, now), days: DAYS,
+    windows: coach.windows, daysOff: coach.daysOff, timeZone: coach.timeZone, minutes, from: localDate(coach.timeZone, now), days: DAYS,
     earliest: now + NOTICE, taken: new Set(live.flatMap((b) => b.ticks))
   });
 }

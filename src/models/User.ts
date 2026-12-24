@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, trim: true, lowercase: true },
   password: { type: String, required: true, minlength: 8 },
+  passwordAt: { type: Date },
   name: { type: String, required: true, trim: true },
   slug: { type: String, required: true, unique: true },
   headline: { type: String, default: '' },
@@ -13,7 +14,9 @@ const userSchema = new mongoose.Schema({
   meetingLink: { type: String, default: '' },
   holdHours: { type: Number, default: 24 },
   sessionTypes: { type: [{ title: { type: String, required: true }, minutes: { type: Number, required: true }, price: { type: Number, required: true } }], default: [] },
-  windows: { type: [{ _id: false, day: { type: Number, required: true }, start: { type: String, required: true }, end: { type: String, required: true } }], default: [] }
+  windows: { type: [{ _id: false, day: { type: Number, required: true }, start: { type: String, required: true }, end: { type: String, required: true } }], default: [] },
+  // Dates in the coach's own time zone, like 2027-03-23.
+  daysOff: { type: [String], default: [] }
 }, { timestamps: true });
 
 userSchema.pre('save', async function () {

@@ -11,3 +11,17 @@ it('limits public calls, but not the coach page the website fetches for every vi
   expect(await hit('/api/coaches/nobody', 310)).toBe(404);
   expect(await hit('/api/coaches/nobody/slots?type=x', 301)).toBe(429);
 }, 30_000);
+
+it('says what to do when there were too many tries', async () => {
+  const login = () => request(app).post('/api/auth/login').set('X-Forwarded-For', '203.0.113.77').send({});
+  for (let i = 0; i < 30; i++) await login();
+  const res = await login();
+  expect(res.status).toBe(429);
+  expect(res.body.message).toMatch(/Wait 15 minutes/);
+});
+
+it('limits a signed-in account, so one cannot fill the database', async () => {
+  let last = 0;
+  for (let i = 0; i < 601; i++) last = (await request(app).get('/api/coach/profile').set('X-Forwarded-For', '203.0.113.78')).status;
+  expect(last).toBe(429);
+});

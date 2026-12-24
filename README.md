@@ -20,23 +20,29 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | Method | Path | What it does |
 | --- | --- | --- |
 | GET | `/api/health` | Says the API is up |
+| GET | `/api/ready` | Wakes the database, answers 204 |
 | POST | `/api/auth/register` | `{ name, email, password }` (8 or more characters), returns a token |
 | POST | `/api/auth/login` | `{ email, password }`, returns a token |
 | GET | `/api/auth/me` | The signed-in user |
-| GET, PUT | `/api/coach/profile` | The coach's sessions, hours, payment details and page address |
+| PUT | `/api/auth/password` | `{ current, next }`, returns a new token and signs other devices out |
+| DELETE | `/api/auth/account` | `{ current }`, deletes the coach, their bookings and visit counts |
+| GET, PUT | `/api/coach/profile` | The coach's sessions, hours, days off, payment details and page address |
+| GET | `/api/coach/visits` | Page visits per day for the last month |
 | GET | `/api/coach/bookings` | The coach's bookings |
-| PATCH | `/api/coach/bookings/:id` | `{ action: "confirm" \| "cancel" }` or `{ note }` |
+| POST | `/api/coach/bookings` | `{ type, start, weeks, paid, name, email?, phone? }`, a lesson the coach adds, repeated for up to 12 weeks |
+| PATCH | `/api/coach/bookings/:id` | `{ action: "confirm" \| "cancel" }`, `{ note }` or `{ start }` to move it |
 | GET | `/api/coaches/:slug` | A coach's public page |
 | GET | `/api/coaches/:slug/slots?type=` | Free times for one session type |
 | POST | `/api/coaches/:slug/bookings` | `{ type, start, name, email, phone? }`, returns the booking's token |
+| POST | `/api/coaches/:slug/visits` | Counts one visit. Nothing about the visitor is kept |
 | GET | `/api/bookings/:token` | One booking, for the client who holds the link |
 | POST | `/api/bookings/:token/payment` | `{ reference }` |
 | POST | `/api/bookings/:token/cancel` | Cancels it |
 | POST | `/api/contact` | `{ name, email, subject, message }` |
 
-`/api/auth/me` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, public booking calls 300. CORS only allows the origins in `CORS_ORIGIN`.
+`/api/auth/me`, `/api/auth/password`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, public booking calls 300, a signed-in coach 600. CORS only allows the origins in `CORS_ORIGIN`.
 
-**Not built:** email, password reset, calendar sync, moving a booking to another time.
+**Not built:** email, password reset, calendar sync.
 
 ## Environment variables
 
