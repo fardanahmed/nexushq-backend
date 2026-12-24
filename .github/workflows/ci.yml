@@ -10,12 +10,24 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
       - run: pnpm test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: JWT_SECRET=$(openssl rand -hex 32) docker compose up --build --detach
+      - name: The database answers and a test account opens
+        run: |
+          curl -fsS --retry 20 --retry-delay 2 --retry-all-errors localhost:5000/api/ready
+          curl -fsS -X POST localhost:5000/api/auth/demo | grep -q token
+      - if: failure()
+        run: JWT_SECRET=none docker compose logs
