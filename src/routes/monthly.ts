@@ -2,14 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import User from '../models/User.js';
 import MonthlyStudent from '../models/MonthlyStudent.js';
-import { currency, readableId, validate } from '../middleware/validate.js';
+import { currency, phone, readableId, validate } from '../middleware/validate.js';
 
 // Mounted under /api/coach, which has already checked who is signed in.
 const router = Router();
 router.param('id', readableId);
 
 const month = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, 'use a month, like 2027-01');
-const phone = z.string().trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only');
 const student = z.object({
   name: z.string().trim().min(1).max(80),
   phone: phone.default(''),

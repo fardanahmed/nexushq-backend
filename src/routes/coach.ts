@@ -6,7 +6,7 @@ import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import monthly from './monthly.js';
 import push from './push.js';
-import { currency, readableId, validate } from '../middleware/validate.js';
+import { currency, phone, readableId, validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { daysLater, localDate, STEP_MIN, ticks, toMinutes } from '../lib/slots.js';
 import { linkHash } from '../lib/calendar.js';
@@ -112,7 +112,7 @@ router.post('/bookings', validate(z.object({
   monthly: z.boolean().default(false),
   name: z.string().trim().min(1).max(80),
   email: z.union([z.literal(''), z.email().max(200).toLowerCase()]).default(''),
-  phone: z.string().trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only').default('')
+  phone: phone.default('')
 })), async (req, res) => {
   const coach = await User.findById(res.locals.userId);
   const type = coach?.sessionTypes.id(req.body.type);
