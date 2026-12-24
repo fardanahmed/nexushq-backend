@@ -18,9 +18,15 @@ it('opens a filled test account that works like a real one and is marked as a te
   const { auth, profile } = await open();
   expect(Date.parse(profile.demoUntil)).toBeGreaterThan(Date.now() + 23 * 3_600_000);
   const { items } = (await request(app).get('/api/coach/bookings').set(auth)).body;
-  expect(items).toHaveLength(16);
+  expect(items).toHaveLength(18);
   const { items: monthly } = (await request(app).get('/api/coach/monthly').set(auth)).body;
   expect(monthly.map((m: { phone: string }) => m.phone)).toEqual(['', '', '']);
+  // One of them missed a lesson that the monthly fee covers.
+  const missed = items.filter((b: { missed: boolean }) => b.missed);
+  expect(missed).toHaveLength(1);
+  expect(missed[0]).toMatchObject({ status: 'confirmed', monthly: true, price: 0 });
+  expect(Date.parse(missed[0].start)).toBeLessThan(Date.now());
+  expect(monthly.map((m: { name: string }) => m.name)).toContain(missed[0].client.name);
 
   const paid = items.find((b: { status: string }) => b.status === 'sent');
   await request(app).patch(`/api/coach/bookings/${paid._id}`).set(auth).send({ action: 'confirm' }).expect(200);
