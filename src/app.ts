@@ -41,6 +41,8 @@ app.use('/api', async (_req, _res, next) => {
   next();
 });
 
+// The site calls this when a form opens, so the database is awake by the time someone presses the button.
+app.get('/api/ready', (_req, res) => { res.sendStatus(204); });
 app.use('/api/coach', coach);
 app.use('/api/coaches', browse, coaches);
 app.use('/api/bookings', browse, bookings);

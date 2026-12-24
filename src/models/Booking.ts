@@ -15,7 +15,7 @@ const bookingSchema = new mongoose.Schema({
   active: { type: Boolean, default: true },
   status: { type: String, enum: STATUSES, required: true },
   holdUntil: { type: Date, default: null },
-  client: { name: { type: String, required: true }, email: { type: String, required: true }, phone: { type: String, default: '' } },
+  client: { name: { type: String, required: true }, email: { type: String, default: '' }, phone: { type: String, default: '' } },
   reference: { type: String, default: '' },
   note: { type: String, default: '' }
 }, { timestamps: true });

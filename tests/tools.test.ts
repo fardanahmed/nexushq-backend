@@ -1,0 +1,107 @@
+import request from 'supertest';
+import { describe, it, expect, vi } from 'vitest';
+import { app } from '../src/app.js';
+import Booking from '../src/models/Booking.js';
+import User from '../src/models/User.js';
+import Visit from '../src/models/Visit.js';
+import { localDate, weeksLater } from '../src/lib/slots.js';
+
+vi.mock('express-rate-limit', () => ({ rateLimit: () => (_req: unknown, _res: unknown, next: () => void) => next() }));
+
+const everyDay = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, start: '00:00', end: '23:45' }));
+const login = { email: 'c@example.com', password: 'secret123' };
+
+async function coach(extra: object = {}) {
+  const { body } = await request(app).post('/api/auth/register').send({ name: 'Ayesha Khan', ...login });
+  const auth = { Authorization: `Bearer ${body.token}` };
+  const { email: _email, ...profile } = (await request(app).get('/api/coach/profile').set(auth)).body;
+  const saved = await request(app).put('/api/coach/profile').set(auth)
+    .send({ ...profile, windows: everyDay, sessionTypes: [{ title: 'Maths', minutes: 60, price: 2500 }], ...extra });
+  expect(saved.status).toBe(200);
+  return { auth, slug: saved.body.slug as string, type: saved.body.sessionTypes[0]._id as string, profile: saved.body };
+}
+const slots = async (c: { slug: string; type: string }): Promise<string[]> => (await request(app).get(`/api/coaches/${c.slug}/slots?type=${c.type}`)).body.slots;
+const items = async (auth: object) => (await request(app).get('/api/coach/bookings').set(auth)).body.items;
+
+describe('lessons the coach writes in', () => {
+  it('repeats weekly, skips a week that is taken, and says which one', async () => {
+    const c = await coach();
+    const start = (await slots(c)).find((s) => Date.parse(s) < Date.now() + 5 * 86_400_000)!;
+    const second = new Date(Date.parse(start) + 7 * 86_400_000).toISOString();
+    await request(app).post(`/api/coaches/${c.slug}/bookings`).send({ type: c.type, start: second, name: 'Sam', email: 's@example.com' }).expect(201);
+    const { body } = await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start, weeks: 4, paid: true, name: 'Hira' }).expect(201);
+    expect(body).toEqual({ made: 3, taken: [second] });
+    expect(await slots(c)).not.toContain(start);
+    await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start, paid: true, name: 'Omar' }).expect(409);
+  });
+
+  it('keeps an unpaid one until the coach decides, with no time limit', async () => {
+    const c = await coach();
+    const [start] = await slots(c);
+    await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start, paid: false, name: 'Hira' }).expect(201);
+    expect((await items(c.auth))[0]).toMatchObject({ status: 'held', holdUntil: null });
+  });
+
+  it('keeps the wall-clock time when summer time starts', () => {
+    // London, 24 March 2027 at 17:00. The clocks go forward on 28 March.
+    expect(new Date(weeksLater('Europe/London', Date.parse('2027-03-24T17:00:00Z'), 1)!).toISOString()).toBe('2027-03-31T16:00:00.000Z');
+  });
+});
+
+describe('moving a lesson', () => {
+  it('frees the old time, takes the new one, and never lands on another lesson', async () => {
+    const c = await coach();
+    const [a, b, free] = await slots(c);
+    for (const start of [a, b]) await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start, paid: true, name: 'Hira' }).expect(201);
+    const lesson = (await items(c.auth)).find((x: { start: string }) => x.start === a);
+    const move = (start: string) => request(app).patch(`/api/coach/bookings/${lesson._id}`).set(c.auth).send({ start });
+    await move(b!).expect(409);
+    await move(free!).expect(200);
+    const open = await slots(c);
+    expect(open).toContain(a);
+    expect(open).not.toContain(free);
+    await move('2027-01-01T10:07:00.000Z').expect(400);
+  });
+});
+
+describe('days off and visits', () => {
+  it('offers no times on a day off', async () => {
+    const c = await coach();
+    const day = localDate('Asia/Karachi', Date.parse((await slots(c))[30]!));
+    const { email: _email, ...profile } = c.profile;
+    await request(app).put('/api/coach/profile').set(c.auth).send({ ...profile, daysOff: [day] }).expect(200);
+    expect((await slots(c)).some((s) => localDate('Asia/Karachi', Date.parse(s)) === day)).toBe(false);
+  });
+
+  it('counts page visits, also when they arrive together', async () => {
+    const c = await coach();
+    await request(app).post(`/api/coaches/${c.slug}/visits`).expect(204);
+    await Promise.all(Array.from({ length: 5 }, () => request(app).post(`/api/coaches/${c.slug}/visits`).expect(204)));
+    const { body } = await request(app).get('/api/coach/visits').set(c.auth);
+    expect(body.days).toEqual([{ day: localDate('Asia/Karachi', Date.now()), count: 6 }]);
+  });
+});
+
+describe('the account', () => {
+  it('changes the password, and signs older sessions out', async () => {
+    const c = await coach();
+    await request(app).put('/api/auth/password').set(c.auth).send({ current: 'wrong-one', next: 'another-secret' }).expect(403);
+    await new Promise((r) => setTimeout(r, 1100)); // sign-in times are kept in whole seconds
+    const { body } = await request(app).put('/api/auth/password').set(c.auth).send({ current: login.password, next: 'another-secret' }).expect(200);
+    await request(app).get('/api/coach/profile').set(c.auth).expect(401);
+    await request(app).get('/api/coach/profile').set({ Authorization: `Bearer ${body.token}` }).expect(200);
+    await request(app).post('/api/auth/login').send(login).expect(401);
+    await request(app).post('/api/auth/login').send({ ...login, password: 'another-secret' }).expect(200);
+  });
+
+  it('deletes everything that belongs to the coach, only with the password', async () => {
+    const c = await coach();
+    await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start: (await slots(c))[0], paid: true, name: 'Hira' }).expect(201);
+    await request(app).post(`/api/coaches/${c.slug}/visits`);
+    await request(app).delete('/api/auth/account').set(c.auth).send({ current: 'wrong-one' }).expect(403);
+    expect(await User.countDocuments()).toBe(1);
+    await request(app).delete('/api/auth/account').set(c.auth).send({ current: login.password }).expect(204);
+    expect([await User.countDocuments(), await Booking.countDocuments(), await Visit.countDocuments()]).toEqual([0, 0, 0]);
+    await request(app).get('/api/coach/profile').set(c.auth).expect(401);
+  });
+});
