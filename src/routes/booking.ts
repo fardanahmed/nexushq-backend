@@ -5,6 +5,7 @@ import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
 import { addBooking, cancelBooking, expireHolds, isDuplicate, plainNumber } from '../lib/bookings.js';
+import { calendar } from '../lib/calendar.js';
 import { tell } from '../lib/push.js';
 import { localDate, openSlots } from '../lib/slots.js';
 
@@ -138,6 +139,16 @@ bookings.get('/:token', (_req, res) => {
     reference: b.reference, client: { name: b.client.name }, coach: { name: b.coach.name, slug: b.coach.slug, timeZone: b.coach.timeZone, demo: !!b.coach.demoUntil },
     payInstructions: waiting ? b.coach.payInstructions : '', meetingLink: b.status === 'confirmed' ? b.coach.meetingLink : ''
   });
+});
+
+// For a calendar program: one event, no account needed.
+bookings.get('/:token/lesson.ics', (_req, res) => {
+  const b = res.locals.booking;
+  if (b.status !== 'confirmed') {
+    res.sendStatus(404);
+    return;
+  }
+  res.type('text/calendar').send(calendar([b], () => b.coach.name, b.coach.meetingLink));
 });
 
 bookings.post('/:token/payment', validate(z.object({ reference: z.string().trim().min(3).max(80) })), async (req, res) => {

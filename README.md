@@ -41,6 +41,8 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | GET | `/api/coach/push` | `{ key }`, the public key a browser needs to subscribe. Made once and kept in the database |
 | POST | `/api/coach/push` | `{ subscription }`, from the browser's `pushManager.subscribe`. Up to five browsers per coach, the oldest goes first. A browser that another coach used before moves to this one. Not for test accounts |
 | DELETE | `/api/coach/push` | `{ endpoint }`, ends it for that browser. A new password ends it for all |
+| POST | `/api/coach/calendar` | Makes the link to the coach's lessons for a calendar app, `{ path: "/calendar/<secret>.ics" }`. It is shown once and ends the one before. `hasCalendar` in the profile says if there is one |
+| DELETE | `/api/coach/calendar` | Ends the link |
 | GET, POST | `/api/coach/monthly` | Students who pay by the month: `{ name, phone?, fee, currency?, dueDay, since }`. The currency is the coach's own when left out, and stays as it is |
 | PATCH | `/api/coach/monthly/:id` | `{ name, phone, fee, dueDay }`, `{ month, paid }` to mark a month, or `{ ended: true }` |
 | GET | `/api/coaches/:slug` | A coach's public page |
@@ -48,13 +50,15 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | POST | `/api/coaches/:slug/bookings` | `{ type, start, name, email?, phone? }`, returns the booking's token. An email or a phone number is needed |
 | POST | `/api/coaches/:slug/visits` | Counts one visit. Nothing about the visitor is kept |
 | GET | `/api/bookings/:token` | One booking, for the client who holds the link |
+| GET | `/api/bookings/:token/lesson.ics` | The lesson for the student's own calendar, once it is confirmed |
+| GET | `/api/calendar/:secret.ics` | The coach's lessons from 60 days back to 700 days ahead (iCalendar, RFC 5545). Unpaid ones are tentative. Names and the meeting link, nothing about phone, email, payment or notes |
 | POST | `/api/bookings/:token/payment` | `{ reference }` |
 | POST | `/api/bookings/:token/cancel` | Cancels it |
 | POST | `/api/contact` | `{ name, email, subject, message }` |
 
-`/api/auth/me`, `/api/auth/password`, `/api/auth/recovery`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, new bookings 30, test accounts 5, wrong recovery codes 10 per account, other public booking calls 300, a signed-in coach 600. When the database does not answer, the API says 503 after some seconds and recovers by itself. CORS only allows the origins in `CORS_ORIGIN`.
+`/api/auth/me`, `/api/auth/password`, `/api/auth/recovery`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, new bookings 30, test accounts 5, wrong recovery codes 10 per account, other public booking calls 300, a signed-in coach 600, calendars 600. When the database does not answer, the API says 503 after some seconds and recovers by itself. CORS only allows the origins in `CORS_ORIGIN`.
 
-**Not built:** email, calendar sync.
+**Not built:** email, and reading other calendars: a lesson from another app does not block a time here.
 
 ## Environment variables
 

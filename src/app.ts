@@ -7,6 +7,7 @@ import contact from './routes/contact.js';
 import auth from './routes/auth.js';
 import coach from './routes/coach.js';
 import { bookings, coaches } from './routes/booking.js';
+import calendar from './routes/calendar.js';
 import { connectDB } from './lib/db.js';
 import { notFound, errorHandler } from './middleware/errors.js';
 import { perAddress } from './middleware/limits.js';
@@ -54,6 +55,8 @@ app.use('/api/coach', perAddress(600), coach);
 app.post('/api/coaches/:slug/bookings', perAddress(30));
 app.use('/api/coaches', browse, coaches);
 app.use('/api/bookings', browse, bookings);
+// One calendar service asks for many coaches from the same few addresses.
+app.use('/api/calendar', perAddress(600), calendar);
 app.use('/api/contact', limiter, contact);
 // Every test account writes about fifty records, so one visitor gets only a few.
 app.use('/api/auth/demo', perAddress(5));

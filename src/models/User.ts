@@ -7,6 +7,8 @@ const userSchema = new mongoose.Schema({
   passwordAt: { type: Date },
   // Hash of the code that sets a new password. Missing on test accounts and on accounts from before there were codes.
   recovery: { type: String },
+  // Hash of the secret in the link to the calendar. Missing when there is none.
+  calendar: { type: String, index: { unique: true, sparse: true } },
   name: { type: String, required: true, trim: true },
   slug: { type: String, required: true, unique: true },
   headline: { type: String, default: '' },
