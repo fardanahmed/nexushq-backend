@@ -1,12 +1,19 @@
 import type { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 
 export const notFound = (_req: Request, res: Response): void => {
   res.status(404).json({ message: 'Not found' });
 };
 
+// The database is away, slow or not answering at all.
+const isAway = (err: unknown): boolean =>
+  err instanceof mongoose.Error.MongooseServerSelectionError || err instanceof mongoose.mongo.MongoNetworkError ||
+  err instanceof mongoose.mongo.MongoServerSelectionError || (err instanceof Error && err.name === 'MongoWaitQueueTimeoutError');
+
 // Central error handler: log server-side, never leak stack traces to the client.
 export const errorHandler = (err: unknown, _req: Request, res: Response, _next: NextFunction): void => {
-  console.error(err);
-  const status = typeof err === 'object' && err && 'status' in err && typeof err.status === 'number' ? err.status : 500;
-  res.status(status).json({ message: status === 500 ? 'Internal server error' : 'Bad request' });
+  const status = typeof err === 'object' && err && 'status' in err && typeof err.status === 'number' ? err.status : isAway(err) ? 503 : 500;
+  // A request that cannot be read is not our fault, and its error carries the whole body, passwords included.
+  if (status >= 500) console.error(err);
+  res.status(status).json({ message: status < 500 ? 'Bad request' : 'Something went wrong on our side. Try again in a minute.' });
 };

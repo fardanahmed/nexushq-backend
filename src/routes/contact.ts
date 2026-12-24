@@ -7,7 +7,7 @@ const router = Router();
 
 const schema = z.object({
   name: z.string().trim().min(1).max(100),
-  email: z.email(),
+  email: z.email().max(200),
   subject: z.string().trim().min(1).max(200),
   message: z.string().trim().min(1).max(5000)
 });

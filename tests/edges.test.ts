@@ -1,0 +1,180 @@
+import mongoose from 'mongoose';
+import request from 'supertest';
+import { describe, it, expect, vi } from 'vitest';
+import { app } from '../src/app.js';
+import Booking from '../src/models/Booking.js';
+import MonthlyStudent from '../src/models/MonthlyStudent.js';
+import User from '../src/models/User.js';
+import { ticks } from '../src/lib/slots.js';
+
+vi.mock('express-rate-limit', () => ({ rateLimit: () => (_req: unknown, _res: unknown, next: () => void) => next() }));
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const everyDay = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, start: '00:00', end: '23:45' }));
+
+async function coach(name = 'Ayesha Khan', extra: object = {}) {
+  const { body } = await request(app).post('/api/auth/register').send({ name, email: 'c@example.com', password: 'secret123' });
+  const auth = { Authorization: `Bearer ${body.token}` };
+  const { email: _email, ...before } = (await request(app).get('/api/coach/profile').set(auth)).body;
+  const { body: profile } = await request(app).put('/api/coach/profile').set(auth)
+    .send({ ...before, windows: everyDay, sessionTypes: [{ title: 'Maths', minutes: 60, price: 2500 }, { title: 'First call', minutes: 30, price: 0 }], ...extra }).expect(200);
+  const { email: _again, ...settings } = profile;
+  return { auth, id: (await User.findOne({ slug: profile.slug }))!.id as string, given: before.slug as string, slug: profile.slug as string, settings, hour: profile.sessionTypes[0]._id as string, call: profile.sessionTypes[1]._id as string };
+}
+type C = Awaited<ReturnType<typeof coach>>;
+const slots = async (c: C, type = c.hour): Promise<string[]> => (await request(app).get(`/api/coaches/${c.slug}/slots?type=${type}`)).body.slots;
+const book = (c: C, start: string, email = 'sam@example.com', type = c.hour) =>
+  request(app).post(`/api/coaches/${c.slug}/bookings`).send({ type, start, name: 'Sam', email });
+const lesson = (coachId: string, start: number, extra: object = {}) => ({
+  coach: coachId, token: `t${start}`, title: 'Maths', minutes: 60, price: 2500, currency: 'PKR', start: new Date(start), ticks: ticks(start, 60),
+  status: 'confirmed', client: { name: 'Hira', email: 'hira@example.com' }, ...extra
+});
+
+describe('a busy tutor', () => {
+  it("sees today's lessons, however many are planned after them", async () => {
+    const c = await coach();
+    const now = Math.floor(Date.now() / HOUR) * HOUR;
+    await Booking.insertMany(Array.from({ length: 1700 }, (_, i) => lesson(c.id, now + (i - 100) * HOUR)));
+    const { items } = (await request(app).get('/api/coach/bookings').set(c.auth)).body as { items: { start: string }[] };
+    const starts = items.map((b) => Date.parse(b.start));
+    for (const h of [-1, 0, 1]) expect(starts).toContain(now + h * HOUR);
+    expect(starts).toEqual([...starts].sort((a, b) => b - a));
+  });
+
+  it('is read through an index, not lesson by lesson', async () => {
+    const c = await coach();
+    const now = Math.floor(Date.now() / HOUR) * HOUR;
+    await Booking.insertMany(Array.from({ length: 300 }, (_, i) => lesson(c.id, now + i * HOUR)));
+    const coachId = new mongoose.Types.ObjectId(c.id);
+    const read = async (filter: object) => ((await Booking.find(filter).explain('executionStats')) as unknown as { executionStats: { totalDocsExamined: number } }).executionStats.totalDocsExamined;
+    expect(await read({ coach: coachId, status: 'held', holdUntil: { $lte: new Date() } })).toBe(0);
+    expect(await read({ coach: coachId, 'client.email': 'sam@example.com', active: true })).toBe(0);
+  });
+
+  it('can add a monthly student after many others have stopped', async () => {
+    const c = await coach();
+    await MonthlyStudent.insertMany(Array.from({ length: 200 }, (_, i) => ({ coach: c.id, name: `Old ${i}`, fee: 1, currency: 'PKR', dueDay: 1, since: '2024-01', ended: true })));
+    const add = () => request(app).post('/api/coach/monthly').set(c.auth).send({ name: 'Bilal', fee: 5000, dueDay: 1, since: '2026-12' });
+    await add().expect(201);
+    await MonthlyStudent.updateMany({ coach: c.id }, { ended: false });
+    await add().expect(409);
+  });
+});
+
+describe('one student and many times', () => {
+  it('holds three at most, also when the requests arrive together', async () => {
+    const c = await coach();
+    const made = await Promise.all((await slots(c)).slice(0, 8).map((s) => book(c, s)));
+    expect(made.filter((r) => r.status === 201)).toHaveLength(3);
+    expect(await Booking.countDocuments({ coach: c.id })).toBe(3);
+  });
+
+  it('stops at ten that the tutor has not confirmed, paid or free', async () => {
+    const c = await coach();
+    const times = await slots(c);
+    for (const s of times.slice(0, 5)) {
+      const { body } = await book(c, s).expect(201);
+      await request(app).post(`/api/bookings/${body.token}/payment`).send({ reference: 'TX 1' }).expect(200);
+    }
+    for (const s of times.slice(5, 10)) await book(c, s, undefined, c.call).expect(201);
+    const { body } = await book(c, times[10]!).expect(429);
+    expect(body.message).toMatch(/ten bookings/);
+    await book(c, times[10]!, undefined, c.call).expect(429);
+    // Someone else can still book, and so can the student once the tutor has answered.
+    await book(c, times[11]!, 'hira@example.com').expect(201);
+    const sent = await Booking.findOne({ status: 'sent' });
+    await request(app).patch(`/api/coach/bookings/${sent!.id}`).set(c.auth).send({ action: 'confirm' }).expect(200);
+    await book(c, times[10]!).expect(201);
+  });
+});
+
+describe('moving and repeating', () => {
+  it('ends an unpaid hold when the lesson starts, also after it moved forward', async () => {
+    const c = await coach('Ayesha Khan', { holdHours: 72 });
+    const times = await slots(c);
+    await book(c, times.at(-1)!).expect(201);
+    const { id } = (await Booking.findOne({ coach: c.id }))!;
+    await request(app).patch(`/api/coach/bookings/${id}`).set(c.auth).send({ start: times[0] }).expect(200);
+    expect((await Booking.findById(id))!.holdUntil).toEqual(new Date(times[0]!));
+  });
+
+  it('names a week that the clocks make impossible', async () => {
+    const c = await coach('Ayesha Khan', { timeZone: 'America/New_York' });
+    // 02:30 in New York. On 14 March 2027 the clocks go from 02:00 to 03:00.
+    const { body } = await request(app).post('/api/coach/bookings').set(c.auth)
+      .send({ type: c.hour, start: '2027-03-07T07:30:00.000Z', weeks: 3, paid: true, name: 'Hira' }).expect(201);
+    expect(body).toEqual({ made: 2, taken: ['2027-03-14T07:30:00.000Z'] });
+  });
+
+  it('refuses a year that can only be a slip', async () => {
+    const c = await coach();
+    for (const start of ['0027-03-01T10:00:00.000Z', '9999-12-31T10:00:00.000Z']) {
+      await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.hour, start, paid: true, name: 'Hira' }).expect(400);
+    }
+  });
+});
+
+describe('saving', () => {
+  it('works after signing up with a long name', async () => {
+    const c = await coach('Muhammad Abdullah Al Rahmaani Siddiqui');
+    expect(c.given).toBe('muhammad-abdullah-al-rahmaani');
+    // Addresses given out before this was right end in a dash.
+    const { body } = await request(app).put('/api/coach/profile').set(c.auth).send({ ...c.settings, slug: `${c.slug}-` }).expect(200);
+    expect(body.slug).toBe(c.slug);
+  });
+
+  it('keeps what the request does not mention', async () => {
+    const c = await coach('Ayesha Khan', { daysOff: ['2028-02-29'] });
+    const { daysOff: _daysOff, ...rest } = c.settings;
+    expect((await request(app).put('/api/coach/profile').set(c.auth).send(rest).expect(200)).body.daysOff).toEqual(['2028-02-29']);
+    const student = { name: 'Bilal', fee: 5000, dueDay: 1 };
+    const { body } = await request(app).post('/api/coach/monthly').set(c.auth).send({ ...student, phone: '0300 0000000', since: '2026-12' }).expect(201);
+    expect((await request(app).patch(`/api/coach/monthly/${body._id}`).set(c.auth).send({ ...student, fee: 6000 }).expect(200)).body).toMatchObject({ fee: 6000, phone: '0300 0000000' });
+  });
+
+  it('answers 404 to an id that is none', async () => {
+    const c = await coach();
+    await request(app).patch('/api/coach/bookings/abc').set(c.auth).send({ note: 'x' }).expect(404);
+    await request(app).patch('/api/coach/monthly/abc').set(c.auth).send({ ended: true }).expect(404);
+  });
+});
+
+describe('the account', () => {
+  it('leaves nothing behind when it is deleted while people book', async () => {
+    const c = await coach();
+    const times = await slots(c);
+    let open = true;
+    const answers: Promise<{ status: number }>[] = [];
+    const crowd = (async () => {
+      for (let i = 0; open && i < 150; i++) {
+        answers.push(book(c, times[i]!, `p${i}@example.com`).then((r) => r));
+        await new Promise((r) => setTimeout(r, 2));
+      }
+    })();
+    await new Promise((r) => setTimeout(r, 20));
+    await request(app).delete('/api/auth/account').set(c.auth).send({ current: 'secret123' }).expect(204);
+    open = false;
+    await crowd;
+    expect((await Promise.all(answers)).filter((r) => r.status >= 500)).toEqual([]);
+    expect(await Booking.countDocuments()).toBe(0);
+  });
+
+  it('refuses a new password that would be cut short', async () => {
+    const urdu = 'پاسورڈ';
+    const signUp = (password: string) => request(app).post('/api/auth/register').send({ name: 'Omar', email: 'o@example.com', password });
+    expect((await signUp(urdu.repeat(7)).expect(400)).body.message).toMatch(/shorter/);
+    await signUp(urdu.repeat(6)).expect(201);
+  });
+
+  it('checks a password for every sign-in, and logs none', async () => {
+    await coach();
+    const compare = vi.spyOn((await import('bcryptjs')).default, 'compare');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await request(app).post('/api/auth/login').send({ email: 'nobody@example.com', password: 'wrong-one' }).expect(401);
+    expect(compare).toHaveBeenCalledTimes(1);
+    await request(app).post('/api/auth/login').set('Content-Type', 'application/json').send('{"password":"my-secret-pass"').expect(400);
+    expect(log).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+});

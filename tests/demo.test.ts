@@ -55,6 +55,7 @@ it('closes after a day, and the next one clears it away without touching real ac
   await User.updateOne({ _id }, { demoUntil: new Date(Date.now() - 1000) });
   await request(app).get('/api/coach/profile').set(old.auth).expect(401);
   await request(app).get(`/api/coaches/${old.profile.slug}`).expect(404);
+  await request(app).get(`/api/bookings/${(await Booking.findOne({ coach: _id }))!.token}`).expect(404);
 
   await open();
   for (const kind of [Booking, MonthlyStudent, Visit]) expect(await (kind as typeof Visit).countDocuments({ coach: _id })).toBe(0);

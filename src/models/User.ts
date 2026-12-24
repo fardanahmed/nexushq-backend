@@ -18,7 +18,7 @@ const userSchema = new mongoose.Schema({
   // Dates in the coach's own time zone, like 2027-03-23.
   daysOff: { type: [String], default: [] },
   // Set on test accounts: made-up data, open to anyone for a day.
-  demoUntil: { type: Date, default: null }
+  demoUntil: { type: Date, default: null, index: true }
 }, { timestamps: true });
 
 userSchema.pre('save', async function () {

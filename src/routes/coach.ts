@@ -1,18 +1,18 @@
-import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import User, { type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import monthly from './monthly.js';
-import { validate } from '../middleware/validate.js';
+import { readableId, validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { localDate, STEP_MIN, ticks, toMinutes, weeksLater } from '../lib/slots.js';
-import { expireHolds, isDuplicate } from '../lib/bookings.js';
+import { addBooking, expireHolds, isDuplicate } from '../lib/bookings.js';
 
 const router = Router();
 router.use(authenticate);
 router.use('/monthly', monthly);
+router.param('id', readableId);
 
 const time = z.string().regex(/^([01]\d|2[0-3]):(00|15|30|45)$/, 'use a quarter hour, like 09:15');
 const zone = z.string().refine((tz) => {
@@ -26,7 +26,8 @@ const zone = z.string().refine((tz) => {
 
 const profile = z.object({
   name: z.string().trim().min(1).max(80),
-  slug: z.string().min(3).max(40).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'use small letters, numbers and dashes'),
+  // Sign-up once gave out addresses that ended in a dash.
+  slug: z.string().transform((s) => s.replace(/-+$/, '')).pipe(z.string().min(3).max(40).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'use small letters, numbers and dashes')),
   headline: z.string().trim().max(160),
   timeZone: zone,
   currency: z.string().regex(/^[A-Z]{3}$/, 'use three letters, like PKR'),
@@ -41,7 +42,7 @@ const profile = z.object({
   })).max(10),
   windows: z.array(z.object({ day: z.number().int().min(0).max(6), start: time, end: time })
     .refine((w) => toMinutes(w.start) < toMinutes(w.end), 'must end after it starts')).max(21),
-  daysOff: z.array(z.iso.date()).max(200).default([])
+  daysOff: z.array(z.iso.date()).max(200).optional()
 });
 
 const view = (c: Coach) => ({
@@ -78,13 +79,16 @@ router.put('/profile', validate(profile), async (req, res) => {
 
 router.get('/bookings', async (_req, res) => {
   await expireHolds(res.locals.userId);
-  // shortcut: the newest 500 bookings, add paging when a coach has more
-  const items = await Booking.find({ coach: res.locals.userId }).sort({ start: -1 }).limit(500)
-    .select('title minutes price currency start status holdUntil client reference note token monthly createdAt');
-  res.json({ items });
+  // shortcut: the 1500 bookings nearest to now on each side (three months of 16 a day), add paging when a coach has more
+  const near = (start: object, order: 1 | -1) => Booking.find({ coach: res.locals.userId, start }).sort({ start: order }).limit(1500)
+    .select('title minutes price currency start status holdUntil client reference note token monthly createdAt').lean();
+  const now = new Date();
+  const [ahead, past] = await Promise.all([near({ $gte: now }, 1), near({ $lt: now }, -1)]);
+  res.json({ items: [...ahead.reverse(), ...past] });
 });
 
-const quarter = z.iso.datetime().refine((s) => Date.parse(s) % (STEP_MIN * 60_000) === 0, 'use a quarter hour, like 09:15');
+const quarter = z.iso.datetime().refine((s) => Date.parse(s) % (STEP_MIN * 60_000) === 0, 'use a quarter hour, like 09:15')
+  .refine((s) => Math.abs(Date.parse(s) - Date.now()) < 2 * 366 * 24 * 3_600_000, 'pick a date less than two years away');
 const TAKEN = 'You already have a lesson at that time. Pick another one.';
 
 // A lesson the coach writes in: it may be outside opening hours, but never on top of another lesson.
@@ -112,14 +116,13 @@ router.post('/bookings', validate(z.object({
   let made = 0;
   for (let week = 0; week < weeks; week++) {
     const at = weeksLater(coach.timeZone, Date.parse(start), week);
-    if (at === null) continue;
+    if (at === null) {
+      // The clocks skip this time that week, so it is as good as taken.
+      taken.push(new Date(Date.parse(start) + week * 7 * 24 * 3_600_000).toISOString());
+      continue;
+    }
     try {
-      await Booking.create({
-        coach: coach._id, token: randomBytes(18).toString('base64url'), title: type.title, minutes: type.minutes, price, monthly: covered,
-        currency: coach.currency, start: new Date(at), ticks: ticks(at, type.minutes), status: paid || !price ? 'confirmed' : 'held',
-        client: { name, email, phone }
-      });
-      made++;
+      if (await addBooking(coach, type, at, { price, monthly: covered, status: paid || !price ? 'confirmed' : 'held', client: { name, email, phone } })) made++;
     } catch (err) {
       if (!isDuplicate(err)) throw err;
       taken.push(new Date(at).toISOString());
@@ -148,7 +151,9 @@ router.patch('/bookings/:id', validate(z.union([
     const old = await Booking.findOne({ ...mine, active: true });
     const at = Date.parse(req.body.start);
     try {
-      const moved = old && await Booking.findOneAndUpdate({ ...mine, active: true }, { start: new Date(at), ticks: ticks(at, old.minutes) }, { returnDocument: 'after' });
+      const moved = old && await Booking.findOneAndUpdate({ ...mine, active: true }, {
+        start: new Date(at), ticks: ticks(at, old.minutes), ...(old.holdUntil && old.holdUntil.getTime() > at && { holdUntil: new Date(at) })
+      }, { returnDocument: 'after' });
       if (moved) res.json({ status: moved.status, note: moved.note });
       else res.status(409).json({ message: 'This booking has changed. Reload the page to see it.' });
     } catch (err) {

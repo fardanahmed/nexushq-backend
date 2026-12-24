@@ -8,6 +8,9 @@ export const connectDB = async (): Promise<void> => {
   if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is missing');
   if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is missing');
   // Requests that arrive together share one attempt; the next request after a failed one tries again.
-  connecting ??= mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 }).finally(() => { connecting = undefined; });
+  // Without these limits a database that hangs keeps every visitor waiting for ever.
+  connecting ??= mongoose.connect(process.env.MONGODB_URI, {
+    serverSelectionTimeoutMS: 8000, connectTimeoutMS: 5000, socketTimeoutMS: 8000, waitQueueTimeoutMS: 8000
+  }).finally(() => { connecting = undefined; });
   await connecting;
 };

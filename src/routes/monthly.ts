@@ -2,24 +2,28 @@ import { Router } from 'express';
 import { z } from 'zod';
 import User from '../models/User.js';
 import MonthlyStudent from '../models/MonthlyStudent.js';
-import { validate } from '../middleware/validate.js';
+import { readableId, validate } from '../middleware/validate.js';
 
 // Mounted under /api/coach, which has already checked who is signed in.
 const router = Router();
+router.param('id', readableId);
 
 const month = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/, 'use a month, like 2027-01');
+const phone = z.string().trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only');
 const student = z.object({
   name: z.string().trim().min(1).max(80),
-  phone: z.string().trim().max(30).regex(/^[+\d ()-]*$/, 'use numbers only').default(''),
+  phone: phone.default(''),
   fee: z.number().int().min(1).max(10_000_000),
   // Every month has a 28th.
   dueDay: z.number().int().min(1).max(28)
 });
 const GONE = 'This student is no longer on your list. Reload the page to see the change.';
 const LIMIT = 200;
+// Students who stopped stay on the list for their payments.
+const LISTED = 1000;
 
 router.get('/', async (_req, res) => {
-  res.json({ items: await MonthlyStudent.find({ coach: res.locals.userId }).sort({ name: 1 }).select('name phone fee currency dueDay since ended paid') });
+  res.json({ items: await MonthlyStudent.find({ coach: res.locals.userId }).sort({ ended: 1, name: 1 }).limit(LISTED).select('name phone fee currency dueDay since ended paid') });
 });
 
 router.post('/', validate(student.extend({ since: month })), async (req, res) => {
@@ -28,7 +32,7 @@ router.post('/', validate(student.extend({ since: month })), async (req, res) =>
     res.status(401).json({ message: 'Unauthorized' });
     return;
   }
-  if (await MonthlyStudent.countDocuments({ coach: coach._id }) >= LIMIT) {
+  if (await MonthlyStudent.countDocuments({ coach: coach._id, ended: false }) >= LIMIT) {
     res.status(409).json({ message: `You can keep up to ${LIMIT} monthly students.` });
     return;
   }
@@ -36,7 +40,7 @@ router.post('/', validate(student.extend({ since: month })), async (req, res) =>
 });
 
 router.patch('/:id', validate(z.union([
-  student.strict(),
+  student.extend({ phone: phone.optional() }).strict(),
   z.object({ month, paid: z.boolean() }).strict(),
   z.object({ ended: z.literal(true) }).strict()
 ])), async (req, res) => {
