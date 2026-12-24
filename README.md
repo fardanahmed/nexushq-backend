@@ -24,6 +24,7 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | GET | `/api/ready` | Wakes the database, answers 204 |
 | POST | `/api/auth/register` | `{ name, email, password }` (8 or more characters), returns a token |
 | POST | `/api/auth/login` | `{ email, password }`, returns a token |
+| POST | `/api/auth/demo` | Opens a test account with made-up students, returns a token. It works for a day and is then deleted with everything in it |
 | GET | `/api/auth/me` | The signed-in user |
 | PUT | `/api/auth/password` | `{ current, next }`, returns a new token and signs other devices out |
 | DELETE | `/api/auth/account` | `{ current }`, deletes the coach and everything kept for them |
@@ -43,7 +44,7 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | POST | `/api/bookings/:token/cancel` | Cancels it |
 | POST | `/api/contact` | `{ name, email, subject, message }` |
 
-`/api/auth/me`, `/api/auth/password`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, public booking calls 300, a signed-in coach 600. CORS only allows the origins in `CORS_ORIGIN`.
+`/api/auth/me`, `/api/auth/password`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, test accounts 5, public booking calls 300, a signed-in coach 600. CORS only allows the origins in `CORS_ORIGIN`.
 
 **Not built:** email, password reset, calendar sync.
 

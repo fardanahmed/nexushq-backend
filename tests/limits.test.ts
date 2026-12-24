@@ -25,3 +25,9 @@ it('limits a signed-in account, so one cannot fill the database', async () => {
   for (let i = 0; i < 601; i++) last = (await request(app).get('/api/coach/profile').set('X-Forwarded-For', '203.0.113.78')).status;
   expect(last).toBe(429);
 }, 60_000);
+
+it('gives one visitor only a few test accounts', async () => {
+  const open = () => request(app).post('/api/auth/demo').set('X-Forwarded-For', '203.0.113.79');
+  for (let i = 0; i < 5; i++) expect((await open()).status).toBe(201);
+  expect((await open()).status).toBe(429);
+}, 60_000);

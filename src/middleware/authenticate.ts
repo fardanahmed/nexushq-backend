@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import User from '../models/User.js';
+import User, { isOver } from '../models/User.js';
 
 export const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   const header = req.headers.authorization;
@@ -13,8 +13,8 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     return;
   }
   // A changed password signs every other device out, and a deleted account stops working at once.
-  const user = await User.findById(payload.id).select('passwordAt');
-  if (!user || (user.passwordAt && payload.iat < Math.floor(user.passwordAt.getTime() / 1000))) {
+  const user = await User.findById(payload.id).select('passwordAt demoUntil');
+  if (!user || isOver(user) || (user.passwordAt && payload.iat < Math.floor(user.passwordAt.getTime() / 1000))) {
     res.status(401).json({ message: 'Unauthorized' });
     return;
   }
