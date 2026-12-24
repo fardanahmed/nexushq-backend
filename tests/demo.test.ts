@@ -19,7 +19,8 @@ it('opens a filled test account that works like a real one and is marked as a te
   expect(Date.parse(profile.demoUntil)).toBeGreaterThan(Date.now() + 23 * 3_600_000);
   const { items } = (await request(app).get('/api/coach/bookings').set(auth)).body;
   expect(items).toHaveLength(16);
-  expect((await request(app).get('/api/coach/monthly').set(auth)).body.items).toHaveLength(3);
+  const { items: monthly } = (await request(app).get('/api/coach/monthly').set(auth)).body;
+  expect(monthly.map((m: { phone: string }) => m.phone)).toEqual(['', '', '']);
 
   const paid = items.find((b: { status: string }) => b.status === 'sent');
   await request(app).patch(`/api/coach/bookings/${paid._id}`).set(auth).send({ action: 'confirm' }).expect(200);
