@@ -79,6 +79,7 @@ pnpm install
 pnpm dev      # tsx watch, http://localhost:5000/api/health
 pnpm build    # tsc -> dist/
 pnpm start    # node dist/server.js
+pnpm messages # what came in through the contact form in the last 7 days (pnpm messages 30 for 30). Nobody is told about it otherwise
 pnpm test     # vitest + supertest on an in-memory MongoDB (the first run downloads a mongod binary)
 pnpm dev:memory  # the API with a throwaway database and one demo coach, no MongoDB needed
 ```
