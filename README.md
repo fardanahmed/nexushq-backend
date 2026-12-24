@@ -11,7 +11,7 @@ A client picks a time and it is held. They pay the coach directly and send the t
 ## How it keeps bookings right
 
 - **No double booking.** Each booking takes 15-minute steps of the coach's time, and a unique index covers every active step. Two people booking at the same moment cannot both win, even when their sessions have different lengths. How that works, with the code: [Six people, one slot](https://fardanahmed.github.io/writing/six-people-one-slot/).
-- **Holds end by themselves.** An unpaid hold runs out after the hours the coach set. This is checked whenever times are read or booked, so there is no scheduled job to fail. A booking with a payment reference waits for the coach. One student can have three unpaid bookings with a coach, and ten that the coach has not confirmed.
+- **Holds end by themselves.** An unpaid hold runs out after the hours the coach set. This is checked whenever times are read or booked, so there is no scheduled job to fail. A booking with a payment reference waits for the coach. One student, by email or by phone number, can have three unpaid bookings with a coach, and ten that the coach has not confirmed.
 - **Time zones.** Opening hours are wall-clock times in the coach's zone and are stored as UTC. Hours that a clock change skips are not offered.
 - **Monthly fees.** A month can be marked as paid once, also when two phones press at the same moment. The amount is stored with the month, so a later fee change leaves the past alone.
 - **Private by default.** Payment details show only after booking, the meeting link only after the coach confirms, and notes only to the coach.
@@ -24,8 +24,10 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | --- | --- | --- |
 | GET | `/api/health` | Says the API is up |
 | GET | `/api/ready` | Asks the database for a sign of life. 204, or 503 when there is none |
-| POST | `/api/auth/register` | `{ name, email, password }` (8 or more characters), returns a token |
+| POST | `/api/auth/register` | `{ name, email, password }` (8 or more characters), returns a token and `recovery`, a code like `K7QP-M42X-9TRD-HW3E`. It is shown once, only its hash is stored |
 | POST | `/api/auth/login` | `{ email, password }`, returns a token |
+| POST | `/api/auth/recover` | `{ email, code, password }`, for a forgotten password. Sets the new one, signs every device out, and returns a token and the next code. A code works once |
+| POST | `/api/auth/recovery` | `{ current }`, returns a new code and ends the old one. `hasRecovery` in the profile says if there is one |
 | POST | `/api/auth/demo` | Opens a test account with made-up students, returns a token. It works for a day and is then deleted with everything in it |
 | GET | `/api/auth/me` | The signed-in user |
 | PUT | `/api/auth/password` | `{ current, next }`, returns a new token and signs other devices out |
@@ -39,16 +41,16 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | PATCH | `/api/coach/monthly/:id` | `{ name, phone, fee, dueDay }`, `{ month, paid }` to mark a month, or `{ ended: true }` |
 | GET | `/api/coaches/:slug` | A coach's public page |
 | GET | `/api/coaches/:slug/slots?type=` | Free times for one session type |
-| POST | `/api/coaches/:slug/bookings` | `{ type, start, name, email, phone? }`, returns the booking's token |
+| POST | `/api/coaches/:slug/bookings` | `{ type, start, name, email?, phone? }`, returns the booking's token. An email or a phone number is needed |
 | POST | `/api/coaches/:slug/visits` | Counts one visit. Nothing about the visitor is kept |
 | GET | `/api/bookings/:token` | One booking, for the client who holds the link |
 | POST | `/api/bookings/:token/payment` | `{ reference }` |
 | POST | `/api/bookings/:token/cancel` | Cancels it |
 | POST | `/api/contact` | `{ name, email, subject, message }` |
 
-`/api/auth/me`, `/api/auth/password`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, new bookings 30, test accounts 5, other public booking calls 300, a signed-in coach 600. When the database does not answer, the API says 503 after some seconds and recovers by itself. CORS only allows the origins in `CORS_ORIGIN`.
+`/api/auth/me`, `/api/auth/password`, `/api/auth/recovery`, `/api/auth/account` and `/api/coach/*` need `Authorization: Bearer <token>`. Sign-in and contact allow 30 requests per 15 minutes per address, new bookings 30, test accounts 5, wrong recovery codes 10 per account, other public booking calls 300, a signed-in coach 600. When the database does not answer, the API says 503 after some seconds and recovers by itself. CORS only allows the origins in `CORS_ORIGIN`.
 
-**Not built:** email, password reset, calendar sync.
+**Not built:** email, calendar sync.
 
 ## Environment variables
 

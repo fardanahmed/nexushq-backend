@@ -20,6 +20,18 @@ it('says what to do when there were too many tries', async () => {
   expect(res.body.message).toMatch(/Wait 15 minutes/);
 });
 
+it('stops guessing at the code of one account from many addresses, and leaves the owner the normal way in', async () => {
+  const post = (path: string, body: object, n: number) => request(app).post(`/api/auth/${path}`).set('X-Forwarded-For', `198.51.100.${n}`).send(body);
+  const email = 'c@example.com';
+  const { body } = await post('register', { name: 'Ayesha', email, password: 'secret123' }, 1).expect(201);
+  const guess = (n: number, who = email) => post('recover', { email: who, code: 'K7QP-M42X-9TRD-HW3E', password: 'brand new 1' }, n);
+  for (let n = 2; n < 12; n++) await guess(n, n % 2 ? email : 'C@Example.com').expect(401);
+  expect((await guess(12).expect(429)).body.message).toMatch(/Wait 15 minutes/);
+  await guess(12, 'other@example.com').expect(401);
+  await post('login', { email, password: 'secret123' }, 13).expect(200);
+  await request(app).post('/api/auth/recovery').set('Authorization', `Bearer ${body.token}`).send({ current: 'secret123' }).expect(200);
+});
+
 it('limits a signed-in account, so one cannot fill the database', async () => {
   let last = 0;
   for (let i = 0; i < 601; i++) last = (await request(app).get('/api/coach/profile').set('X-Forwarded-For', '203.0.113.78')).status;

@@ -5,6 +5,9 @@ import { ticks } from './slots.js';
 
 export const isDuplicate = (err: unknown): boolean => err instanceof Error && 'code' in err && err.code === 11000;
 
+// One number, however it is written: 0300 1234567, +92 300 1234567 and 0092-300-1234567. The site makes its WhatsApp links the same way.
+export const plainNumber = (phone: string): string => phone.replace(/\D/g, '').replace(/^00/, '').replace(/^0(?=3\d{9}$)/, '92');
+
 // Null when the coach deleted the account in the meantime: then nothing about the student may stay here.
 export async function addBooking(coach: Coach, type: Coach['sessionTypes'][number], start: number, rest: object) {
   const booking = await Booking.create({
