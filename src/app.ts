@@ -50,6 +50,8 @@ app.use('/api/coach', signedIn, coach);
 app.use('/api/coaches', browse, coaches);
 app.use('/api/bookings', browse, bookings);
 app.use('/api/contact', limiter, contact);
+// Every test account writes about fifty records, so one visitor gets only a few.
+app.use('/api/auth/demo', rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false, message: tooMany }));
 app.use('/api/auth', limiter, auth);
 
 app.use(notFound);

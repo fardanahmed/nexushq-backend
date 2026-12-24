@@ -16,12 +16,16 @@ const userSchema = new mongoose.Schema({
   sessionTypes: { type: [{ title: { type: String, required: true }, minutes: { type: Number, required: true }, price: { type: Number, required: true } }], default: [] },
   windows: { type: [{ _id: false, day: { type: Number, required: true }, start: { type: String, required: true }, end: { type: String, required: true } }], default: [] },
   // Dates in the coach's own time zone, like 2027-03-23.
-  daysOff: { type: [String], default: [] }
+  daysOff: { type: [String], default: [] },
+  // Set on test accounts: made-up data, open to anyone for a day.
+  demoUntil: { type: Date, default: null }
 }, { timestamps: true });
 
 userSchema.pre('save', async function () {
   if (this.isModified('password')) this.password = await bcrypt.hash(this.password, 10);
 });
+
+export const isOver = (user: { demoUntil?: Date | null }): boolean => !!user.demoUntil && user.demoUntil.getTime() <= Date.now();
 
 const User = mongoose.model('User', userSchema);
 export type Coach = InstanceType<typeof User>;

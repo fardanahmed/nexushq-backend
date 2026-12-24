@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
-import User, { type Coach } from '../models/User.js';
+import User, { isOver, type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
@@ -18,7 +18,7 @@ export const bookings = Router();
 
 coaches.param('slug', async (_req, res, next, slug: string) => {
   const coach = await User.findOne({ slug: slug.toLowerCase() });
-  if (!coach) {
+  if (!coach || isOver(coach)) {
     res.status(404).json({ message: 'No booking page at this address' });
     return;
   }
@@ -29,7 +29,7 @@ coaches.param('slug', async (_req, res, next, slug: string) => {
 // Payment details stay private until someone has booked.
 coaches.get('/:slug', (_req, res) => {
   const c: Coach = res.locals.coach;
-  res.json({ name: c.name, slug: c.slug, headline: c.headline, timeZone: c.timeZone, currency: c.currency, holdHours: c.holdHours, sessionTypes: c.sessionTypes });
+  res.json({ name: c.name, slug: c.slug, headline: c.headline, timeZone: c.timeZone, currency: c.currency, holdHours: c.holdHours, sessionTypes: c.sessionTypes, demo: !!c.demoUntil });
 });
 
 coaches.post('/:slug/visits', async (_req, res) => {
@@ -114,7 +114,7 @@ bookings.get('/:token', (_req, res) => {
   const waiting = b.status === 'held' || b.status === 'sent';
   res.json({
     title: b.title, minutes: b.minutes, price: b.price, monthly: b.monthly, currency: b.currency, start: b.start, status: b.status, holdUntil: b.holdUntil,
-    reference: b.reference, client: { name: b.client.name }, coach: { name: b.coach.name, slug: b.coach.slug, timeZone: b.coach.timeZone },
+    reference: b.reference, client: { name: b.client.name }, coach: { name: b.coach.name, slug: b.coach.slug, timeZone: b.coach.timeZone, demo: !!b.coach.demoUntil },
     payInstructions: waiting ? b.coach.payInstructions : '', meetingLink: b.status === 'confirmed' ? b.coach.meetingLink : ''
   });
 });

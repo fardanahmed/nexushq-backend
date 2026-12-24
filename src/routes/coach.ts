@@ -47,7 +47,7 @@ const profile = z.object({
 const view = (c: Coach) => ({
   name: c.name, email: c.email, slug: c.slug, headline: c.headline, timeZone: c.timeZone, currency: c.currency,
   payInstructions: c.payInstructions, meetingLink: c.meetingLink, holdHours: c.holdHours,
-  sessionTypes: c.sessionTypes, windows: c.windows, daysOff: c.daysOff
+  sessionTypes: c.sessionTypes, windows: c.windows, daysOff: c.daysOff, demoUntil: c.demoUntil
 });
 
 router.get('/profile', async (_req, res) => {

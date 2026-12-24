@@ -4,12 +4,11 @@ import { z } from 'zod';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
-import Booking from '../models/Booking.js';
-import MonthlyStudent from '../models/MonthlyStudent.js';
-import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { isDuplicate } from '../lib/bookings.js';
+import { removeCoaches } from '../lib/account.js';
+import { fillSample, sampleProfile } from '../lib/sample.js';
 
 const router = Router();
 
@@ -49,6 +48,24 @@ router.post('/login', validate(login), async (req, res) => {
   res.json({ token: sign(user.id) });
 });
 
+// A test account with made-up students: no name, no email, and gone after a day. Opening one clears away the old ones.
+const DEMO_HOURS = 24;
+const DEMO_MAX = 200;
+router.post('/demo', async (_req, res) => {
+  const now = Date.now();
+  await removeCoaches(await User.distinct('_id', { demoUntil: { $lte: new Date(now) } }));
+  if (await User.countDocuments({ demoUntil: { $gt: new Date(now) } }) >= DEMO_MAX) {
+    res.status(503).json({ message: 'Too many test accounts are open right now. Try again later, or sign up.' });
+    return;
+  }
+  const slug = `test-${randomBytes(5).toString('hex')}`;
+  const user = await User.create({
+    ...sampleProfile, slug, email: `${slug}@example.com`, password: randomBytes(24).toString('base64url'), demoUntil: new Date(now + DEMO_HOURS * 3_600_000)
+  });
+  await fillSample(user);
+  res.status(201).json({ token: sign(user.id) });
+});
+
 router.get('/me', authenticate, async (_req, res) => {
   const user = await User.findById(res.locals.userId);
   if (!user) {
@@ -77,11 +94,7 @@ router.delete('/account', authenticate, validate(z.object({ current: z.string().
     res.status(403).json({ message: WRONG });
     return;
   }
-  // The account goes last, so a failure half way can be tried again.
-  await Booking.deleteMany({ coach: user._id });
-  await Visit.deleteMany({ coach: user._id });
-  await MonthlyStudent.deleteMany({ coach: user._id });
-  await user.deleteOne();
+  await removeCoaches([user._id]);
   res.sendStatus(204);
 });
 
