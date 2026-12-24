@@ -14,12 +14,13 @@ export const app = express();
 
 const origins = (process.env.CORS_ORIGIN || 'http://localhost:4321').split(',').map((o) => o.trim());
 // shortcut: counts are kept in memory, so each running copy of the API counts on its own. Move them to a shared store if abuse shows up.
+const tooMany = { message: 'Too many tries. Wait 15 minutes, then try again.' };
 const browse = rateLimit({
-  windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false,
+  windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false, message: tooMany,
   // The website's server asks for a coach's page on behalf of every visitor, so all of them would share one limit.
   skip: (req) => req.method === 'GET' && /^\/api\/coaches\/[^/?]+$/.test(req.originalUrl)
 });
-const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false, message: tooMany });
 
 // One proxy in front in production, so the rate limit sees the visitor's address and not the proxy's.
 app.set('trust proxy', 1);
