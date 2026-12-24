@@ -23,4 +23,4 @@ let n = 0;
 createServer((req, res) => {
   req.headers['x-forwarded-for'] = `10.0.${(n >> 8) & 255}.${n++ & 255}`;
   app(req, res);
-}).listen(port, () => console.log(`NexusHQ API with a throwaway database on port ${port}`));
+}).listen(port, () => console.log(`Till Paid API with a throwaway database on port ${port}`));

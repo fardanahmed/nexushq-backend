@@ -34,7 +34,7 @@ app.use(express.json({ limit: '50kb' }));
 app.get('/api/health', (_req: Request, res: Response): void => {
   res.status(200).json({
     status: 'success',
-    message: 'NexusHQ Backend Engine is online (TypeScript Edition).',
+    message: 'Till Paid API is online.',
     timestamp: new Date().toISOString()
   });
 });

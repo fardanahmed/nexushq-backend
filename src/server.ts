@@ -16,7 +16,7 @@ connectDB().catch((error: unknown) => {
 }).then(() => {
   console.log('MongoDB connected');
   const server = app.listen(PORT, () => {
-    console.log(`NexusHQ API listening on port ${PORT}`);
+    console.log(`Till Paid API listening on port ${PORT}`);
   });
 
   process.on('SIGTERM', () => {

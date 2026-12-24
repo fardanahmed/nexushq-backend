@@ -28,6 +28,7 @@ function fold(line: string): string {
 export function calendar(lessons: Lesson[], who: (b: Lesson) => string, link: string): string {
   const events = lessons.flatMap((b) => [
     'BEGIN:VEVENT',
+    // The old name stays: with a new id every lesson would stand twice in the calendars that have it already.
     `UID:${b._id}@nexushq.tech`,
     `DTSTAMP:${time(b.updatedAt)}`,
     // Has to grow with every change. The seconds from the first save to the last one do.
@@ -40,7 +41,7 @@ export function calendar(lessons: Lesson[], who: (b: Lesson) => string, link: st
     'END:VEVENT'
   ]);
   return [
-    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//NexusHQ//Lessons//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:NexusHQ', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H',
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Till Paid//Lessons//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Till Paid', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H',
     // Every time here is in UTC. This part is for a calendar without lessons: the format does not allow an empty one.
     'BEGIN:VTIMEZONE', 'TZID:UTC', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0000', 'TZOFFSETTO:+0000', 'END:STANDARD', 'END:VTIMEZONE',
     ...events, 'END:VCALENDAR', ''

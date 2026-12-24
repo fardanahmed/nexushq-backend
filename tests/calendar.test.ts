@@ -151,6 +151,15 @@ describe('the calendar', () => {
     expect(lines.filter((l) => l === 'BEGIN:VEVENT')).toHaveLength(names.length);
   });
 
+  it('has the new name, and every lesson keeps the id it had under the old one', async () => {
+    const c = await coach();
+    const b = await lesson(c, 1);
+    const ics = await text(await make(c));
+    expect(ics).toContain('X-WR-CALNAME:Till Paid');
+    // With another id everyone who has the calendar already would see each lesson twice.
+    expect(events(ics)[0]!.uid).toBe(`${b.id}@nexushq.tech`);
+  });
+
   it('is a valid one also without any lesson', async () => {
     const ics = await text(await make(await coach()));
     expect(events(ics)).toEqual([]);

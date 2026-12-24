@@ -1,10 +1,10 @@
-# NexusHQ Backend
+# Till Paid API
 
-[![CI](https://github.com/fardanahmed/nexushq-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/fardanahmed/nexushq-backend/actions/workflows/ci.yml)
+[![CI](https://github.com/fardanahmed/till-paid-api/actions/workflows/ci.yml/badge.svg)](https://github.com/fardanahmed/till-paid-api/actions/workflows/ci.yml)
 
-API for [NexusHQ](https://github.com/fardanahmed/nexushq), a booking page for tutors and coaches who are paid by bank transfer. Node 22, Express 5, MongoDB (Mongoose), TypeScript, zod.
+API for [Till Paid](https://github.com/fardanahmed/till-paid), a booking page for tutors and coaches who are paid by bank transfer. Node 22, Express 5, MongoDB (Mongoose), TypeScript, zod.
 
-**[Look around in a test account](https://www.nexushq.tech/try/)** (no name, no email, deleted after a day)
+**[Look around in a test account](https://till-paid.vercel.app/try/)** (no name, no email, deleted after a day)
 
 A client picks a time and it is held. They pay the coach directly and send the transaction ID. The coach confirms once the money has arrived. The API never handles money.
 
