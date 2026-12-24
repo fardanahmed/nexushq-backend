@@ -37,6 +37,33 @@ describe('lessons the coach writes in', () => {
     await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start, paid: true, name: 'Omar' }).expect(409);
   });
 
+  it('counts the weeks on the clock of a student abroad when asked to', async () => {
+    const c = await coach();
+    const clock = (timeZone: string, at: string) => new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+    const add = async (start: string, zone?: string) => {
+      const { body } = await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start, weeks: 12, paid: true, name: 'Hira', zone }).expect(201);
+      expect(body).toEqual({ made: 12, taken: [] });
+      const lessons = (await items(c.auth)).map((b: { start: string }) => b.start).sort();
+      await Booking.deleteMany({});
+      return { london: lessons.map((s: string) => clock('Europe/London', s)), karachi: lessons.map((s: string) => clock('Asia/Karachi', s)) };
+    };
+    const weeks = (before: string, after: string) => [...Array(4).fill(before), ...Array(8).fill(after)];
+    // The clocks in London change on 28 March 2027, those in Karachi never do.
+    expect(await add('2027-03-01T17:00:00.000Z', 'Europe/London')).toEqual({ london: weeks('17:00', '17:00'), karachi: weeks('22:00', '21:00') });
+    expect(await add('2027-03-01T17:00:00.000Z')).toEqual({ london: weeks('17:00', '18:00'), karachi: weeks('22:00', '22:00') });
+    await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start: '2027-03-01T17:00:00.000Z', paid: true, name: 'Hira', zone: 'Europe/Lahore' }).expect(400);
+  });
+
+  it('never moves the first lesson, also not in the hour that the clocks repeat', async () => {
+    const c = await coach();
+    // On 31 October 2027 it is 01:15 twice in London. Both are different times in Karachi.
+    for (const start of ['2027-10-31T00:15:00.000Z', '2027-10-31T01:15:00.000Z']) {
+      await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.type, start, paid: true, name: 'Hira', zone: 'Europe/London' }).expect(201);
+      expect((await items(c.auth)).map((b: { start: string }) => b.start)).toEqual([start]);
+      await Booking.deleteMany({});
+    }
+  });
+
   it('keeps an unpaid one until the coach decides, with no time limit', async () => {
     const c = await coach();
     const [start] = await slots(c);
@@ -105,6 +132,18 @@ describe('students who pay by the month', () => {
     await patch(auth, s._id, { name: 'Bilal', phone: '', fee: 15000, dueDay: 10 }).expect(200);
     const { body } = await patch(auth, s._id, { month: '2026-12', paid: true });
     expect(body.paid).toEqual([{ month: '2026-11', amount: 12000 }, { month: '2026-12', amount: 15000 }]);
+  });
+
+  it('keeps a student abroad in their own currency, next to one in the currency of the coach', async () => {
+    const { auth } = await coach();
+    const post = (extra: object) => request(app).post('/api/coach/monthly').set(auth).send({ ...bilal, ...extra });
+    const { body: hira } = await post({ name: 'Hira', fee: 60, currency: 'GBP' }).expect(201);
+    await post({}).expect(201);
+    const { body } = await request(app).get('/api/coach/monthly').set(auth);
+    expect(body.items.map((s: { name: string; currency: string }) => [s.name, s.currency])).toEqual([['Bilal Ahmed', 'PKR'], ['Hira', 'GBP']]);
+    for (const currency of ['gbp', 'POUND', '', null]) await post({ currency }).expect(400);
+    // Paid months are amounts only, so a new currency would rename old payments.
+    await patch(auth, hira._id, { name: 'Hira', phone: '', fee: 60, dueDay: 5, currency: 'USD' }).expect(400);
   });
 
   it('refuses bad input and months before the start', async () => {

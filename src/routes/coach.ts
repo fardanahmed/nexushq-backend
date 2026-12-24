@@ -4,7 +4,7 @@ import User, { type Coach } from '../models/User.js';
 import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import monthly from './monthly.js';
-import { readableId, validate } from '../middleware/validate.js';
+import { currency, readableId, validate } from '../middleware/validate.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { localDate, STEP_MIN, ticks, toMinutes, weeksLater } from '../lib/slots.js';
 import { addBooking, cancelBooking, expireHolds, isDuplicate } from '../lib/bookings.js';
@@ -30,7 +30,7 @@ const profile = z.object({
   slug: z.string().transform((s) => s.replace(/-+$/, '')).pipe(z.string().min(3).max(40).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'use small letters, numbers and dashes')),
   headline: z.string().trim().max(160),
   timeZone: zone,
-  currency: z.string().regex(/^[A-Z]{3}$/, 'use three letters, like PKR'),
+  currency,
   payInstructions: z.string().trim().max(1000),
   meetingLink: z.union([z.literal(''), z.url({ protocol: /^https$/ }).max(500)]),
   holdHours: z.number().int().min(1).max(72),
@@ -98,6 +98,8 @@ router.post('/bookings', validate(z.object({
   type: z.string().max(40),
   start: quarter,
   weeks: z.number().int().min(1).max(12).default(1),
+  // Whose clock the weeks are counted on, for a student abroad. The coach's own when left out.
+  zone: zone.optional(),
   paid: z.boolean(),
   // Covered by the student's monthly fee, so the lesson itself costs nothing.
   monthly: z.boolean().default(false),
@@ -112,12 +114,12 @@ router.post('/bookings', validate(z.object({
     return;
   }
   await expireHolds(coach._id);
-  const { start, weeks, paid, monthly: covered, name, email, phone } = req.body;
+  const { start, weeks, zone: clock = coach.timeZone, paid, monthly: covered, name, email, phone } = req.body;
   const price = covered ? 0 : type.price;
   const taken: string[] = [];
   let made = 0;
   for (let week = 0; week < weeks; week++) {
-    const at = weeksLater(coach.timeZone, Date.parse(start), week);
+    const at = weeksLater(clock, Date.parse(start), week);
     if (at === null) {
       // The clocks skip this time that week, so it is as good as taken.
       taken.push(new Date(Date.parse(start) + week * 7 * 24 * 3_600_000).toISOString());
