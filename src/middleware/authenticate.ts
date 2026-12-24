@@ -22,5 +22,6 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     return;
   }
   res.locals.userId = payload.id;
+  res.locals.passwordAt = user.passwordAt ?? null;
   next();
 };

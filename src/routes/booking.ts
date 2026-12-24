@@ -5,6 +5,7 @@ import Booking from '../models/Booking.js';
 import Visit from '../models/Visit.js';
 import { validate } from '../middleware/validate.js';
 import { addBooking, cancelBooking, expireHolds, isDuplicate, plainNumber } from '../lib/bookings.js';
+import { tell } from '../lib/push.js';
 import { localDate, openSlots } from '../lib/slots.js';
 
 const HOUR = 3_600_000;
@@ -108,6 +109,7 @@ coaches.post('/:slug/bookings', validate(request), async (req, res) => {
       res.status(429).json({ message: full });
       return;
     }
+    tell('booked', coach._id, booking);
     res.status(201).json({ token: booking.token });
   } catch (err) {
     if (!isDuplicate(err)) throw err;
@@ -145,6 +147,8 @@ bookings.post('/:token/payment', validate(z.object({ reference: z.string().trim(
     res.status(409).json({ message: 'This booking is no longer waiting for a payment' });
     return;
   }
+  // Another transaction ID for the same payment is no news.
+  if (updated.status === 'held') tell('paid', updated.coach, updated);
   res.json({ status: 'sent' });
 });
 
@@ -154,5 +158,6 @@ bookings.post('/:token/cancel', async (_req, res) => {
     res.status(409).json({ message: 'This booking can no longer be cancelled' });
     return;
   }
+  tell('cancelled', updated.coach, updated);
   res.json({ status: 'cancelled' });
 });
