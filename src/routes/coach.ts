@@ -86,11 +86,11 @@ router.get('/bookings', async (_req, res) => {
   await expireHolds(res.locals.userId);
   // shortcut: the 1500 bookings nearest to now on each side (three months of 16 a day), add paging when a coach has more
   const near = (which: object, order: 1 | -1) => Booking.find({ coach: res.locals.userId, ...which }).sort({ start: order }).limit(1500)
-    .select('title minutes price currency start status holdUntil owed client reference note token monthly createdAt').lean();
+    .select('title minutes price currency start status holdUntil owed missed client reference note token monthly createdAt').lean();
   const now = new Date();
   // Money to give back is on the list however long ago the lesson was.
   const found = await Promise.all([near({ start: { $gte: now } }, 1), near({ start: { $lt: now } }, -1), near({ owed: true }, -1)]);
-  const items = new Map(found.flat().map((b) => [String(b._id), { ...b, owed: !!b.owed }]));
+  const items = new Map(found.flat().map((b) => [String(b._id), { ...b, owed: !!b.owed, missed: !!b.missed }]));
   res.json({ items: [...items.values()].sort((a, b) => b.start.getTime() - a.start.getTime()) });
 });
 
@@ -163,10 +163,13 @@ router.get('/visits', async (_req, res) => {
   res.json({ days: await Visit.find({ coach: res.locals.userId, day: { $gte: since } }).sort({ day: 1 }).select('-_id day count') });
 });
 
+const answer = (b: { status: string; note: string; missed: boolean }) => ({ status: b.status, note: b.note, missed: b.missed });
+
 router.patch('/bookings/:id', validate(z.union([
   z.object({ action: z.enum(['confirm', 'reopen', 'cancel', 'settled']) }).strict(),
   z.object({ start: quarter }).strict(),
-  z.object({ note: z.string().max(5000) }).strict()
+  z.object({ note: z.string().max(5000) }).strict(),
+  z.object({ missed: z.boolean() }).strict()
 ])), async (req, res) => {
   const mine = { _id: req.params.id, coach: res.locals.userId };
   await expireHolds(res.locals.userId);
@@ -175,14 +178,22 @@ router.patch('/bookings/:id', validate(z.union([
     const at = Date.parse(req.body.start);
     try {
       const moved = old && await Booking.findOneAndUpdate({ ...mine, active: true }, [{
-        $set: { start: new Date(at), ticks: ticks(at, old.minutes), holdUntil: { $cond: ['$holdUntil', { $min: ['$holdUntil', new Date(at)] }, null] } }
+        // A missed lesson that moves is the make-up lesson.
+        $set: { start: new Date(at), ticks: ticks(at, old.minutes), missed: false, holdUntil: { $cond: ['$holdUntil', { $min: ['$holdUntil', new Date(at)] }, null] } }
       }], { updatePipeline: true, returnDocument: 'after' });
-      if (moved) res.json({ status: moved.status, note: moved.note });
+      if (moved) res.json(answer(moved));
       else res.status(409).json({ message: 'This booking has changed in the meantime.' });
     } catch (err) {
       if (!isDuplicate(err)) throw err;
       res.status(409).json({ message: TAKEN });
     }
+    return;
+  }
+  if ('missed' in req.body) {
+    const { missed } = req.body;
+    const booking = await Booking.findOneAndUpdate({ ...mine, status: 'confirmed', start: { $lte: new Date() } }, { missed }, { returnDocument: 'after' });
+    if (booking) res.json(answer(booking));
+    else res.status(409).json({ message: 'Only a confirmed lesson that has already started can be marked as missed.' });
     return;
   }
   const booking = 'note' in req.body
@@ -199,7 +210,7 @@ router.patch('/bookings/:id', validate(z.union([
     res.status(409).json({ message: 'This booking has changed in the meantime.' });
     return;
   }
-  res.json({ status: booking.status, note: booking.note });
+  res.json(answer(booking));
 });
 
 export default router;

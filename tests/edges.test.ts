@@ -303,6 +303,53 @@ describe('the account', () => {
   });
 });
 
+describe('a lesson the student did not come to', () => {
+  const mark = (c: C, id: string, body: object) => request(app).patch(`/api/coach/bookings/${id}`).set(c.auth).send(body);
+  const quarter = 900_000;
+  const ago = (ms: number) => Math.floor((Date.now() - ms) / quarter) * quarter;
+  const missed = async (c: C) => (await request(app).get('/api/coach/bookings').set(c.auth)).body.items.map((b: { missed: boolean }) => b.missed);
+
+  it('is marked by the tutor, taken back, and not shown to the student', async () => {
+    const c = await coach();
+    const { id, token } = await Booking.create(lesson(c.id, ago(DAY), { note: 'Ask why' }));
+    // Saved before the field was there.
+    await Booking.collection.updateOne({ token }, { $unset: { missed: 1 } });
+    expect(await missed(c)).toEqual([false]);
+    for (const value of [true, true, false, true]) {
+      expect((await mark(c, id, { missed: value }).expect(200)).body).toEqual({ status: 'confirmed', note: 'Ask why', missed: value });
+      expect(await missed(c)).toEqual([value]);
+    }
+    const seen = await request(app).get(`/api/bookings/${token}`).expect(200);
+    expect(seen.text).not.toContain('missed');
+    for (const wrong of [{ missed: 'yes' }, { missed: true, note: 'x' }, { missed: null }]) await mark(c, id, wrong).expect(400);
+  });
+
+  it('has started, was confirmed, and is their own', async () => {
+    const c = await coach();
+    const { body } = await request(app).post('/api/auth/register').send({ name: 'Other', email: 'o@example.com', password: 'secret123' });
+    const other = { ...c, auth: { Authorization: `Bearer ${body.token}` } };
+    const make = async (start: number, extra: object = {}) => (await Booking.create(lesson(c.id, start, extra))).id as string;
+    const past = await make(ago(3 * DAY));
+    const refused = [
+      [c, await make(ago(-HOUR))], [c, await make(ago(5 * DAY), { status: 'held' })], [c, await make(ago(6 * DAY), { status: 'sent' })],
+      [c, await make(ago(7 * DAY), { status: 'cancelled', active: false })], [other, past]
+    ] as const;
+    for (const [who, id] of refused) {
+      expect((await mark(who, id, { missed: true }).expect(409)).body.message).toBe('Only a confirmed lesson that has already started can be marked as missed.');
+    }
+    expect(await Booking.countDocuments({ missed: true })).toBe(0);
+    await mark(c, await make(ago(0)), { missed: true }).expect(200);
+  });
+
+  it('counts again when it is moved: that is the make-up lesson', async () => {
+    const c = await coach();
+    const { id } = await Booking.create(lesson(c.id, ago(DAY)));
+    await mark(c, id, { missed: true }).expect(200);
+    expect((await mark(c, id, { start: new Date(ago(-2 * DAY)).toISOString() }).expect(200)).body).toEqual({ status: 'confirmed', note: '', missed: false });
+    expect(await missed(c)).toEqual([false]);
+  });
+});
+
 describe('a payment confirmed by mistake', () => {
   const act = (c: C, id: string, body: object) => request(app).patch(`/api/coach/bookings/${id}`).set(c.auth).send(body);
   const inserted = async (c: C, start: number, extra: object = {}) => (await Booking.create(lesson(c.id, start, extra))).id as string;

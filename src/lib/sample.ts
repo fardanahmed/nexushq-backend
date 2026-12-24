@@ -20,6 +20,8 @@ export const sampleProfile = {
 const lessons: [string, string, number, number][] = [
   ['Sam Rehman', 'sent', 1, 15], ['Hira Malik', 'confirmed', 1, 11], ['Omar Farooq', 'confirmed', 2, 12], ['Zain Ali', 'held', 2, 16],
   ['Mina Shah', 'confirmed', 3, 10], ['Hira Malik', 'confirmed', 4, 14], ['Omar Farooq', 'confirmed', 5, 12], ['Mina Shah', 'confirmed', 6, 17],
+  // Pays by the month, and did not come the last time.
+  ['Sana Tariq', 'confirmed', -10, 16], ['Sana Tariq', 'confirmed', -3, 16],
   ...[2, 4, 5, 7, 9, 11, 13, 16].map((d, i) => [['Hira Malik', 'Omar Farooq', 'Mina Shah'][i % 3], 'confirmed', -d, 11 + (i % 5)] as [string, string, number, number])
 ];
 // Name, fee, months paid: 0 is this month, 1 the one before.
@@ -33,7 +35,8 @@ export async function fillSample(coach: Coach, token = (_name: string, _days: nu
   const month = (ago: number) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - ago)).toISOString().slice(0, 7);
   await Promise.all([
     Booking.insertMany(lessons.map(([name, status, days, hour]) => ({
-      coach: coach._id, token: token(name, days), title: 'Maths lesson', minutes: 60, price: 2500, currency: 'PKR', start: new Date(at(days, hour)),
+      coach: coach._id, token: token(name, days), title: 'Maths lesson', minutes: 60, currency: 'PKR', start: new Date(at(days, hour)),
+      ...(name === 'Sana Tariq' ? { price: 0, monthly: true, missed: days === -3 } : { price: 2500 }),
       ticks: ticks(at(days, hour), 60), status, holdUntil: status === 'held' ? new Date(at(days, hour)) : null, reference: status === 'sent' ? '4471 9203' : '',
       client: { name, email: `${name.split(' ')[0]!.toLowerCase()}@example.com`, phone: '' }
     }))),

@@ -18,6 +18,8 @@ const bookingSchema = new mongoose.Schema({
   holdUntil: { type: Date, default: null },
   // Cancelled after the client paid or said so, and the coach has not settled it yet.
   owed: { type: Boolean, default: false },
+  // The student did not come. Only the coach sees this.
+  missed: { type: Boolean, default: false },
   client: { name: { type: String, required: true }, email: { type: String, default: '' }, phone: { type: String, default: '' } },
   // The student's number in one spelling, when they booked with a whole one. Only for counting their open bookings.
   number: { type: String, default: '' },
