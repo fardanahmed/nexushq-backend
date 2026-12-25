@@ -368,7 +368,7 @@ describe('a payment confirmed by mistake', () => {
   });
 
   it('gets the full time to pay again, also when the old one has run out', async () => {
-    const c = await coach();
+    const c = await coach('Ayesha Khan', { holdHours: 48 });
     const start = (await slots(c)).find((s) => Date.parse(s) > Date.now() + 5 * DAY)!;
     const { body: { token } } = await book(c, start).expect(201);
     const { id } = (await Booking.findOne({ token }))!;

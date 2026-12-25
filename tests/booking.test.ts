@@ -2,10 +2,13 @@ import request from 'supertest';
 import { describe, it, expect, vi } from 'vitest';
 import { app } from '../src/app.js';
 import Booking from '../src/models/Booking.js';
+import Visit from '../src/models/Visit.js';
+import { localDate } from '../src/lib/slots.js';
 
 // Every test request comes from one address, so the public rate limit is lifted here.
 vi.mock('express-rate-limit', () => ({ rateLimit: () => (_req: unknown, _res: unknown, next: () => void) => next() }));
 
+const HOUR = 3_600_000;
 const everyDay = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, start: '00:00', end: '23:45' }));
 
 async function coach(email = 'c@example.com', name = 'Ayesha Khan') {
@@ -36,6 +39,7 @@ describe('booking and paying by transfer', () => {
     expect(await slots(c.slug, c.hour)).not.toContain(start);
 
     await request(app).post(`/api/bookings/${token}/payment`).send({ reference: 'TX 4471' }).expect(200);
+    expect((await request(app).get(`/api/bookings/${token}`)).body).toMatchObject({ status: 'sent', holdUntil: null });
     const { body: { items } } = await request(app).get('/api/coach/bookings').set(c.auth);
     expect(items[0]).toMatchObject({ status: 'sent', reference: 'TX 4471', client: { name: 'Sam' } });
 
@@ -90,6 +94,50 @@ describe('booking and paying by transfer', () => {
     const [start] = await slots(c.slug, c.hour);
     const odd = new Date(Date.parse(start!) + 7 * 60_000).toISOString();
     expect((await book(c.slug, c.hour, odd)).status).toBe(409);
+  });
+
+  it('offers nothing in the next two hours, and nothing where a lesson from before still runs', async () => {
+    const c = await coach();
+    const [start] = await slots(c.slug, c.hour);
+    expect(Date.parse(start!)).toBeGreaterThanOrEqual(Date.now() + 2 * HOUR);
+    const { token } = (await book(c.slug, c.hour, start!).expect(201)).body;
+    // As if it had begun a moment ago and took three hours.
+    await Booking.updateOne({ token }, { start: new Date(Date.now() - 60_000), status: 'confirmed' });
+    expect(await slots(c.slug, c.hour)).not.toContain(start);
+  });
+
+  it('holds an unpaid lesson until it starts at the latest', async () => {
+    const c = await coach();
+    const [start] = await slots(c.slug, c.hour);
+    const { token } = (await book(c.slug, c.hour, start!).expect(201)).body;
+    expect((await request(app).get(`/api/bookings/${token}`)).body.holdUntil).toBe(start);
+  });
+
+  it('lets nobody cancel a lesson that has begun, and does not count it as waiting', async () => {
+    const c = await coach();
+    const times = await slots(c.slug, c.hour);
+    const made = [];
+    for (const t of times.slice(0, 3)) made.push((await book(c.slug, c.hour, t).expect(201)).body.token);
+    await Booking.updateOne({ token: made[0] }, { start: new Date(Date.now() - 60_000), holdUntil: null });
+    await request(app).post(`/api/bookings/${made[0]}/cancel`).expect(409);
+    await book(c.slug, c.hour, times[3]!).expect(201);
+  });
+
+  it('confirms only what waits for it', async () => {
+    const c = await coach();
+    const { token } = (await book(c.slug, c.hour, (await slots(c.slug, c.hour))[0]!).expect(201)).body;
+    const { id } = (await Booking.findOne({ token }))!;
+    await request(app).post(`/api/bookings/${token}/cancel`).expect(200);
+    await request(app).patch(`/api/coach/bookings/${id}`).set(c.auth).send({ action: 'confirm' }).expect(409);
+    expect((await request(app).get(`/api/bookings/${token}`)).body.status).toBe('cancelled');
+  });
+
+  it('gives the tutor a time whose hold has run out', async () => {
+    const c = await coach();
+    const [start] = await slots(c.slug, c.hour);
+    const { token } = (await book(c.slug, c.hour, start!).expect(201)).body;
+    await Booking.updateOne({ token }, { holdUntil: new Date(Date.now() - 1000) });
+    await request(app).post('/api/coach/bookings').set(c.auth).send({ type: c.hour, start, paid: true, name: 'Hira' }).expect(201);
   });
 });
 
@@ -172,7 +220,26 @@ describe('privacy', () => {
   });
 });
 
+describe('visits', () => {
+  it('are shown for the last month', async () => {
+    const c = await coach();
+    const { coach: id } = (await Booking.findOne({ token: (await book(c.slug, c.call, (await slots(c.slug, c.call))[0]!)).body.token }))!;
+    const day = (ago: number) => localDate('UTC', Date.now() - ago * 24 * HOUR);
+    await Visit.insertMany([30, 33].map((ago) => ({ coach: id, day: day(ago), count: 2 })));
+    expect((await request(app).get('/api/coach/visits').set(c.auth)).body.days).toEqual([{ day: day(30), count: 2 }]);
+  });
+});
+
 describe('profile', () => {
+  it('gives every name an address that can be read and typed', async () => {
+    const slug = async (name: string) => (await coach(`${Math.random()}@example.com`, name)).slug;
+    expect(await slug('Jürgen Müller')).toBe('jurgen-muller');
+    expect(await slug('Al')).toMatch(/^al-[0-9a-f]{6}$/);
+    expect(await slug('عائشہ خان')).toBe('coach');
+    expect(await slug('بلال')).toMatch(/^coach-[0-9a-f]{6}$/);
+    await request(app).get('/api/coaches/Jurgen-Muller').expect(200);
+  });
+
   it('gives two coaches with one name different addresses and refuses a taken one', async () => {
     const a = await coach();
     const b = await coach('d@example.com');

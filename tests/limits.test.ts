@@ -32,6 +32,13 @@ it('stops guessing at the code of one account from many addresses, and leaves th
   await request(app).post('/api/auth/recovery').set('Authorization', `Bearer ${body.token}`).send({ current: 'secret123' }).expect(200);
 });
 
+it('counts only the wrong codes', async () => {
+  const send = (path: string, body: object, n: number) => request(app).post(`/api/auth/${path}`).set('X-Forwarded-For', `192.0.2.${n}`).send(body);
+  const email = 'right@example.com';
+  let { recovery: code } = (await send('register', { name: 'Ayesha', email, password: 'secret123' }, 1).expect(201)).body;
+  for (let n = 2; n < 14; n++) code = (await send('recover', { email, code, password: 'brand new 1' }, n).expect(200)).body.recovery;
+}, 30_000);
+
 it('limits a signed-in account, so one cannot fill the database', async () => {
   let last = 0;
   for (let i = 0; i < 601; i++) last = (await request(app).get('/api/coach/profile').set('X-Forwarded-For', '203.0.113.78')).status;

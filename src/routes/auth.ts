@@ -38,7 +38,7 @@ router.post('/register', validate(register), async (req, res) => {
   try {
     const user = await create(base.length < 3 ? unique : base).catch((err: unknown) => {
       // The name is taken, maybe a moment ago by someone signing up at the same time.
-      if (isDuplicate(err) && 'slug' in (err as { keyPattern: object }).keyPattern) return create(unique);
+      if (isDuplicate(err)) return create(unique);
       throw err;
     });
     res.status(201).json({ token: sign(user), recovery });

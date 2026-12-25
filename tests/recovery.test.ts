@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import request from 'supertest';
 import { describe, it, expect, vi } from 'vitest';
 import { app } from '../src/app.js';
@@ -89,6 +90,19 @@ describe('a forgotten password', () => {
     expect(Object.keys(body)).toEqual(['token']);
     expect((await profile(body.token)).hasRecovery).toBe(false);
   });
+});
+
+it('gives no new code when the password was replaced a moment ago', async () => {
+  const { token } = await signUp();
+  const compare = vi.spyOn(bcrypt, 'compare').mockImplementationOnce(async () => {
+    await User.updateOne({ email }, { password: 'another one' });
+    return true;
+  });
+  await post('recovery', { current: 'secret123' }, token).expect(403);
+  // Someone without an account waits as long as someone with one: there is always a whole hash to compare.
+  await post('login', { email: 'nobody@example.com', password: 'secret123' }).expect(401);
+  expect(compare.mock.lastCall![1]).toMatch(/^\$2b\$10\$.{53}$/);
+  compare.mockRestore();
 });
 
 it('signs out a sign-in from the same second when the password is changed', async () => {
