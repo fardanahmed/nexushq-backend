@@ -1,5 +1,4 @@
 import express from 'express';
-import type { Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
@@ -31,12 +30,8 @@ app.use('/api', (_req, res, next) => {
 });
 app.use(express.json({ limit: '50kb' }));
 
-app.get('/api/health', (_req: Request, res: Response): void => {
-  res.status(200).json({
-    status: 'success',
-    message: 'NexusHQ Backend Engine is online (TypeScript Edition).',
-    timestamp: new Date().toISOString()
-  });
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'success', message: 'The NexusHQ API is up.', timestamp: new Date().toISOString() });
 });
 
 app.use('/api', async (_req, _res, next) => {

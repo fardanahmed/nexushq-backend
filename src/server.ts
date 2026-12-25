@@ -6,11 +6,10 @@ import { connectDB } from './lib/db.js';
 // Without a proxy in front, anyone could write a made-up address into the request and dodge the limits.
 app.set('trust proxy', Number(process.env.TRUST_PROXY) || false);
 
-const PORT: number = parseInt(process.env.PORT as string, 10) || 5000;
+const PORT = Number(process.env.PORT) || 5000;
 
-// Boot Sequence: Connect to the database FIRST, then open the port
+// The database first, then the port. A server that starts without one looks alive and answers nothing.
 connectDB().catch((error: unknown) => {
-  // A silent failure is a dead API: crash if the DB (or config) is bad.
   console.error('Database connection failed:', error instanceof Error ? error.message : error);
   process.exit(1);
 }).then(() => {

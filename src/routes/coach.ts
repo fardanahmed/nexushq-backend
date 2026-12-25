@@ -163,6 +163,15 @@ router.get('/visits', async (_req, res) => {
   res.json({ days: await Visit.find({ coach: res.locals.userId, day: { $gte: since } }).sort({ day: 1 }).select('-_id day count') });
 });
 
+const change = (which: object, to: object) => Booking.findOneAndUpdate(which, to, { returnDocument: 'after' });
+const actions = {
+  // holdUntil stays: it tells reopen whether this lesson could run out.
+  confirm: (mine: object) => change({ ...mine, status: { $in: ['held', 'sent'] } }, { status: 'confirmed' }),
+  reopen: async (mine: { coach: string }) => reopenBooking(mine, (await User.findById(mine.coach).select('holdHours'))?.holdHours ?? 24),
+  cancel: cancelBooking,
+  settled: (mine: object) => change({ ...mine, owed: true }, { owed: false })
+};
+
 const answer = (b: { status: string; note: string; missed: boolean }) => ({ status: b.status, note: b.note, missed: b.missed });
 
 router.patch('/bookings/:id', validate(z.union([
@@ -191,21 +200,12 @@ router.patch('/bookings/:id', validate(z.union([
   }
   if ('missed' in req.body) {
     const { missed } = req.body;
-    const booking = await Booking.findOneAndUpdate({ ...mine, status: 'confirmed', start: { $lte: new Date() } }, { missed }, { returnDocument: 'after' });
+    const booking = await change({ ...mine, status: 'confirmed', start: { $lte: new Date() } }, { missed });
     if (booking) res.json(answer(booking));
     else res.status(409).json({ message: 'Only a confirmed lesson that has already started can be marked as missed.' });
     return;
   }
-  const booking = 'note' in req.body
-    ? await Booking.findOneAndUpdate(mine, { note: req.body.note }, { returnDocument: 'after' })
-    : req.body.action === 'confirm'
-      // holdUntil stays: it tells reopen whether this lesson could run out.
-      ? await Booking.findOneAndUpdate({ ...mine, status: { $in: ['held', 'sent'] } }, { status: 'confirmed' }, { returnDocument: 'after' })
-      : req.body.action === 'reopen'
-        ? await reopenBooking(mine, (await User.findById(res.locals.userId).select('holdHours'))?.holdHours ?? 24)
-        : req.body.action === 'settled'
-          ? await Booking.findOneAndUpdate({ ...mine, owed: true }, { owed: false }, { returnDocument: 'after' })
-          : await cancelBooking(mine);
+  const booking = 'note' in req.body ? await change(mine, { note: req.body.note }) : await actions[req.body.action as keyof typeof actions](mine);
   if (!booking) {
     res.status(409).json({ message: 'This booking has changed in the meantime.' });
     return;

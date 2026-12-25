@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 
 // held: waiting for the client to pay. sent: the client says they paid. confirmed: the coach has seen the money.
-export const STATUSES = ['held', 'sent', 'confirmed', 'cancelled', 'expired'] as const;
+const STATUSES = ['held', 'sent', 'confirmed', 'cancelled', 'expired'] as const;
 
 const bookingSchema = new mongoose.Schema({
   coach: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },

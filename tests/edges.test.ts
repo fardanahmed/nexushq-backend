@@ -209,6 +209,8 @@ describe('one student and many times', () => {
     await book(c, times[11]!, 'hira@example.com').expect(201);
     const sent = await Booking.findOne({ status: 'sent' });
     await request(app).patch(`/api/coach/bookings/${sent!.id}`).set(c.auth).send({ action: 'confirm' }).expect(200);
+    // A lesson that the monthly fee covers waits for nothing.
+    await Booking.create(lesson(c.id, Date.parse(times[20]!), { price: 0, monthly: true, client: { name: 'Sam', email: 'sam@example.com' } }));
     await book(c, times[10]!).expect(201);
   });
 });
@@ -368,7 +370,7 @@ describe('a payment confirmed by mistake', () => {
   });
 
   it('gets the full time to pay again, also when the old one has run out', async () => {
-    const c = await coach();
+    const c = await coach('Ayesha Khan', { holdHours: 48 });
     const start = (await slots(c)).find((s) => Date.parse(s) > Date.now() + 5 * DAY)!;
     const { body: { token } } = await book(c, start).expect(201);
     const { id } = (await Booking.findOne({ token }))!;

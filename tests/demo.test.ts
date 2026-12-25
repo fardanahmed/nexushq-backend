@@ -76,4 +76,7 @@ it('stops at two hundred open test accounts', async () => {
   const res = await request(app).post('/api/auth/demo').expect(503);
   expect(res.body.message).toMatch(/Try again later/);
   expect(await User.countDocuments()).toBe(200);
+  // Real accounts take none of the two hundred places.
+  await User.updateMany({}, { $unset: { demoUntil: 1 } });
+  await open();
 });
