@@ -49,7 +49,7 @@ All bodies and responses are JSON. Error responses are `{ "message": string }`.
 | PATCH | `/api/coach/monthly/:id` | `{ name, phone, fee, dueDay }`, `{ month, paid }` to mark a month, or `{ ended: true }` |
 | GET | `/api/coaches/:slug` | A coach's public page |
 | GET | `/api/coaches/:slug/slots?type=` | Free times for one session type |
-| POST | `/api/coaches/:slug/bookings` | `{ type, start, name, email?, phone? }`, returns the booking's token. An email or a phone number is needed |
+| POST | `/api/coaches/:slug/bookings` | `{ type, start, name, email?, phone?, request? }`, returns the booking's token. An email or a phone number is needed. `request` is a random UUID the page makes: the same one again, from the same student, returns the same booking and books nothing new |
 | POST | `/api/coaches/:slug/visits` | Counts one visit. Nothing about the visitor is kept |
 | GET | `/api/bookings/:token` | One booking, for the client who holds the link |
 | GET | `/api/bookings/:token/lesson.ics` | The lesson for the student's own calendar, once it is confirmed |

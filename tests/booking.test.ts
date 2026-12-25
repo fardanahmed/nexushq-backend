@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { describe, it, expect, vi } from 'vitest';
 import { app } from '../src/app.js';
@@ -62,6 +63,41 @@ describe('booking and paying by transfer', () => {
     // A shorter session inside the same hour is refused too.
     expect(await slots(c.slug, c.call)).not.toContain(start);
     expect((await book(c.slug, c.call, start!)).status).toBe(409);
+  });
+
+  it('gives the same booking back when its page sends the same number again, and shows it to nobody else', async () => {
+    const c = await coach();
+    const [start, , , , later] = await slots(c.slug, c.hour);
+    const number = randomUUID();
+    const send = (slug: string, type: string, more = {}) => request(app).post(`/api/coaches/${slug}/bookings`)
+      .send({ type, start, request: number, name: 'Sam', email: 'sam@example.com', ...more });
+    const list = async () => (await request(app).get('/api/coach/bookings').set(c.auth)).body.items;
+
+    // Together or later, it is one booking with one link.
+    const sent = await Promise.all(Array.from({ length: 5 }, () => send(c.slug, c.hour)));
+    expect(sent.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 201]);
+    const { token } = sent[0]!.body;
+    expect(new Set(sent.map((r) => r.body.token))).toEqual(new Set([token]));
+    const [mine] = await list();
+
+    // The tutor moved it, so the old time is free. That books no second one.
+    await request(app).patch(`/api/coach/bookings/${mine._id}`).set(c.auth).send({ start: later }).expect(200);
+    expect((await send(c.slug, c.hour).expect(200)).body).toEqual({ token });
+    await request(app).post(`/api/bookings/${token}/cancel`).expect(200);
+    expect((await send(c.slug, c.hour).expect(200)).body).toEqual({ token });
+    expect(await list()).toHaveLength(1);
+
+    // The number alone is not enough, a guessable one is refused, and no answer has it in it.
+    for (const other of [{ email: 'eve@example.com' }, { phone: '0300 1234567' }, { email: '', phone: '0300 1234567' }]) {
+      expect((await send(c.slug, c.hour, other).expect(409)).body).toEqual({ message: 'That time has just been taken. Pick another one.' });
+    }
+    await send(c.slug, c.hour, { request: '1' }).expect(400);
+    await send(c.slug, c.hour, { request: '00000000-0000-0000-0000-000000000000' }).expect(400);
+    expect(JSON.stringify([await list(), (await request(app).get(`/api/bookings/${token}`)).body])).not.toContain(number);
+
+    // At another tutor it is another booking.
+    const d = await coach('d@example.com', 'Dana');
+    expect((await send(d.slug, d.hour).expect(201)).body.token).not.toBe(token);
   });
 
   it('frees the time when an unpaid hold runs out, but not once the client says they paid', async () => {

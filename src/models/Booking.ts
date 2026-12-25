@@ -6,6 +6,8 @@ const STATUSES = ['held', 'sent', 'confirmed', 'cancelled', 'expired'] as const;
 const bookingSchema = new mongoose.Schema({
   coach: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   token: { type: String, required: true, unique: true },
+  // Made by the student's page, so that sending twice is one booking. It gives back the token, so it is never sent to anyone.
+  request: { type: String, select: false },
   title: { type: String, required: true },
   minutes: { type: Number, required: true },
   price: { type: Number, required: true },
@@ -29,6 +31,7 @@ const bookingSchema = new mongoose.Schema({
 
 // The database refuses a second live booking that shares any quarter hour with another one.
 bookingSchema.index({ coach: 1, ticks: 1 }, { unique: true, partialFilterExpression: { active: true } });
+bookingSchema.index({ coach: 1, request: 1 }, { unique: true, partialFilterExpression: { request: { $type: 'string' } } });
 bookingSchema.index({ coach: 1, start: -1 });
 // Both are asked on every booking. Without them the database reads all lessons the coach ever had.
 bookingSchema.index({ coach: 1, holdUntil: 1 }, { partialFilterExpression: { status: 'held' } });
