@@ -11,8 +11,6 @@
     "messages": "tsx src/messages.ts",
     "test": "vitest run"
   },
-  "keywords": [],
-  "author": "",
   "license": "MIT",
   "packageManager": "pnpm@10.27.0",
   "dependencies": {
