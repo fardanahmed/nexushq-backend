@@ -3,6 +3,16 @@ import mongoose from 'mongoose';
 import request from 'supertest';
 import { expect, it, vi } from 'vitest';
 import app from '../src/app.js';
+import User from '../src/models/User.js';
+
+it('knows that the database is away when only the socket says so', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  // Asking over a line that the database closed a moment ago. The driver passes this error on as it is.
+  const ended = Object.assign(new Error('This socket has been ended by the other party'), { code: 'EPIPE' });
+  vi.spyOn(User, 'findOne').mockImplementationOnce(() => { throw ended; });
+  await request(app).get('/api/coaches/nobody').expect(503);
+  vi.restoreAllMocks();
+});
 
 it('gives an answer when the database is gone or hangs, and recovers by itself', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
