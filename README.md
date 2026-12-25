@@ -6,6 +6,8 @@ API for [NexusHQ](https://github.com/fardanahmed/nexushq), a booking page for tu
 
 **[Look around in a test account](https://www.nexushq.tech/try/)** (no name, no email, deleted after a day)
 
+![Six people book Monday at 5 pm at the same moment. Omar is booked, and the other five are told that the time has just been taken](.github/six-people.png)
+
 A client picks a time and it is held. They pay the coach directly and send the transaction ID. The coach confirms once the money has arrived. The API never handles money.
 
 ## How it keeps bookings right
