@@ -222,6 +222,14 @@ describe('a notification', () => {
     }
     // Apple asks not to renew the signature more than once an hour.
     expect(new Set(sent.map((s) => s.headers.Authorization)).size).toBe(2);
+
+    // It is good for twelve hours, so a server that runs for days has to make new ones.
+    const later = Date.now() + 7 * 3_600_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => later);
+    await book(c, 2);
+    await arrived(6);
+    clock.mockRestore();
+    expect(new Set(sent.map((s) => s.headers.Authorization)).size).toBe(4);
   });
 
   it('never keeps a student waiting, and never breaks a booking', async () => {
