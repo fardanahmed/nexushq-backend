@@ -15,6 +15,7 @@ const DAYS = 21;
 const MAX_HOLDS = 3;
 const MAX_OPEN = 10;
 const GONE = 'No booking page at this address';
+const TAKEN = 'That time has just been taken. Pick another one.';
 
 export const coaches = Router();
 export const bookings = Router();
@@ -64,6 +65,8 @@ const isWhole = (number: string) => /^\d{10,15}$/.test(number);
 const request = z.object({
   type: z.string().max(40),
   start: z.iso.datetime(),
+  // Random, so nobody can guess the one of somebody else.
+  request: z.uuidv4('Use a random UUID (version 4) for the request.').optional(),
   name: z.string().trim().min(1).max(80),
   email: z.union([z.literal(''), z.email('This is not a whole email address.').max(200).toLowerCase()]).default(''),
   phone: phone.default('')
@@ -74,20 +77,27 @@ coaches.post('/:slug/bookings', validate(request), async (req, res) => {
   const coach: Coach = res.locals.coach;
   const type = coach.sessionTypes.id(req.body.type);
   const start = Date.parse(req.body.start);
+  const { name, email, phone, request } = req.body;
+  // The answer to the first try may have been lost, and then its own booking is in the way. The same student gets the link again,
+  // also when the lesson was moved or cancelled since. Anyone else only hears no.
+  const refuse = async (status: number, message: string) => {
+    const earlier = request && await Booking.findOne({ coach: coach._id, request, 'client.email': email, 'client.phone': phone }).select('token');
+    if (earlier) res.json({ token: earlier.token });
+    else res.status(status).json({ message });
+  };
   if (!type) {
-    res.status(404).json({ message: 'This session is no longer offered' });
+    await refuse(404, 'This session is no longer offered');
     return;
   }
   if (!(await free(coach, type.minutes)).includes(start)) {
-    res.status(409).json({ message: 'That time has just been taken. Pick another one.' });
+    await refuse(409, TAKEN);
     return;
   }
-  const { name, email, phone } = req.body;
   const number = isWhole(plainNumber(phone)) ? plainNumber(phone) : '';
   const paid = type.price > 0;
   try {
     const booking = await addBooking(coach, type, start, {
-      status: paid ? 'held' : 'confirmed', holdUntil: paid ? new Date(Math.min(Date.now() + coach.holdHours * HOUR, start)) : null, client: { name, email, phone }, number
+      status: paid ? 'held' : 'confirmed', holdUntil: paid ? new Date(Math.min(Date.now() + coach.holdHours * HOUR, start)) : null, client: { name, email, phone }, number, request
     });
     if (!booking) {
       res.status(404).json({ message: GONE });
@@ -114,7 +124,7 @@ coaches.post('/:slug/bookings', validate(request), async (req, res) => {
     res.status(201).json({ token: booking.token });
   } catch (err) {
     if (!isDuplicate(err)) throw err;
-    res.status(409).json({ message: 'That time has just been taken. Pick another one.' });
+    await refuse(409, TAKEN);
   }
 });
 
